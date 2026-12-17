@@ -84,6 +84,13 @@ def test_job_allowed(payload):
     assert not job_allowed(downgraded, FORGE_URL)
     foreign_api = job.model_copy(update={"api_url": "https://evil.example/api/v1"})
     assert not job_allowed(foreign_api, FORGE_URL)
+    # Same host on another port is another server; an explicit default port is the same one.
+    other_port = job.model_copy(update={"clone_url": "https://codeberg.org:8443/acme/shop.git"})
+    assert not job_allowed(other_port, FORGE_URL)
+    explicit = job.model_copy(update={"clone_url": "https://codeberg.org:443/acme/shop.git"})
+    assert job_allowed(explicit, FORGE_URL)
+    assert not job_allowed(job, "https://codeberg.org:8443")
+    assert not job_allowed(job, "https://codeberg.org:notaport")
     # Local Forgejo recipe: plain http is fine only when the forge itself is http.
     local = job.model_copy(
         update={
@@ -93,6 +100,7 @@ def test_job_allowed(payload):
     )
     assert job_allowed(local, "http://127.0.0.1:3999")
     assert not job_allowed(local, "https://127.0.0.1:3999")
+    assert not job_allowed(local, "http://127.0.0.1:3000")
     # GitHub's api_url is always api.github.com; only the clone host is compared.
     gh_payload = json.loads((FIXTURES / "github_pull_request_event.json").read_text())
     gh = job_from_pull_request(gh_payload, "github")
