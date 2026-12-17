@@ -28,7 +28,7 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: anotherjson/another-auto-reviewer@main
@@ -51,7 +51,7 @@ and one summary comment; later pushes update the summary and add only new findin
 | `max_turns` | `12` | Agent turn cap |
 | `severity_threshold` | `low` | Lowest severity posted |
 | `config_path` | | Path to an `aar.toml` in the repo (repository keys only; see [configuration.md](configuration.md)) |
-| `claude_version` | `latest` | npm version of `@anthropic-ai/claude-code` |
+| `claude_version` | `2.1.351` | npm version of `@anthropic-ai/claude-code`; pinned for reproducibility, set `latest` to float |
 
 ## Notes
 
