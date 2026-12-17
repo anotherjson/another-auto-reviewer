@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable, Mapping
+from typing import Any
 
-from .model import Finding, Review
+from .model import Existing, Finding, Review
 from .policy import fingerprint
 
 SUMMARY_MARKER = "<!-- aar:summary -->"
@@ -23,8 +25,25 @@ def fp_marker(finding: Finding) -> str:
     return f"<!-- aar:fp:{fingerprint(finding)} -->"
 
 
-def extract_fingerprints(bodies: list[str] | tuple[str, ...]) -> frozenset[str]:
+def extract_fingerprints(bodies: Iterable[str]) -> frozenset[str]:
     return frozenset(m for body in bodies for m in _FP_RE.findall(body))
+
+
+def existing_from_comments(
+    comments: Iterable[Mapping[str, Any]], line_key: str = "line"
+) -> Existing:
+    """Pure: build Existing from forge comment objects. Only comments carrying our
+    fingerprint marker count, so human comments never suppress a finding; comments
+    whose line is null (outdated on GitHub) contribute a fingerprint but no location."""
+    ours = [c for c in comments if _FP_RE.search(c.get("body") or "")]
+    return Existing(
+        fingerprints=extract_fingerprints(c["body"] for c in ours),
+        locations=frozenset(
+            (c["path"], int(c[line_key]))
+            for c in ours
+            if c.get("path") and isinstance(c.get(line_key), int) and c[line_key] > 0
+        ),
+    )
 
 
 def _lines(f: Finding) -> str:

@@ -101,6 +101,17 @@ class Review(Frozen):
         return self.inline + self.summary_only
 
 
+class Existing(Frozen):
+    """What the bot has already posted on this target: stable fingerprints, and the live
+    (path, line) of each inline comment so reworded findings are not posted twice."""
+
+    fingerprints: frozenset[str] = frozenset()
+    locations: frozenset[tuple[str, int]] = frozenset()
+
+
+NOTHING_POSTED = Existing()
+
+
 class PublishResult(Frozen):
     ok: bool
     message: str

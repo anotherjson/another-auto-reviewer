@@ -10,9 +10,11 @@ from fnmatch import fnmatch
 from .config import Config
 from .diffmap import is_commentable
 from .model import (
+    NOTHING_POSTED,
     SEVERITY_RANK,
     ChangeSet,
     EngineResult,
+    Existing,
     FileDiff,
     Finding,
     Review,
@@ -53,11 +55,18 @@ def _sort_key(f: Finding) -> tuple[int, float, str, int]:
     return (-SEVERITY_RANK[f.severity], -f.confidence, f.path, f.start_line)
 
 
+def covers_existing(finding: Finding, existing: Existing) -> bool:
+    return any(
+        path == finding.path and finding.start_line <= line <= finding.end_line
+        for path, line in existing.locations
+    )
+
+
 def _classify(
     finding: Finding,
     changeset: ChangeSet,
     config: Config,
-    existing: frozenset[str],
+    existing: Existing,
 ) -> str:
     """Return 'inline', 'summary', or a skip reason."""
     if SEVERITY_RANK[finding.severity] < SEVERITY_RANK[config.severity_threshold]:
@@ -66,8 +75,10 @@ def _classify(
         return f"below confidence {config.min_confidence}"
     if path_excluded(finding.path, config.exclude_paths):
         return "path excluded"
-    if fingerprint(finding) in existing:
+    if fingerprint(finding) in existing.fingerprints:
         return "already reported"
+    if covers_existing(finding, existing):
+        return "already reported at this location"
     if finding.end_line < finding.start_line:
         return "invalid line range"
     return "inline" if is_commentable(changeset.files, finding) else "summary"
@@ -77,7 +88,7 @@ def apply_policy(
     changeset: ChangeSet,
     result: EngineResult,
     config: Config,
-    existing: frozenset[str] = frozenset(),
+    existing: Existing = NOTHING_POSTED,
 ) -> Review:
     output = result.output
     findings = sorted(output.findings, key=_sort_key) if output else ()

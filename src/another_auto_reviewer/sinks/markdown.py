@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from ..model import PublishResult, Review
+from ..model import Existing, PublishResult, Review
 from ..render import render_markdown, render_rdjsonl
 
 
@@ -20,8 +20,8 @@ class MarkdownSink:
     def __init__(self, path: Path | None = None) -> None:
         self._path = path
 
-    def existing_fingerprints(self) -> frozenset[str]:
-        return frozenset()
+    def existing(self) -> Existing:
+        return Existing()
 
     def publish(self, review: Review) -> PublishResult:
         return _emit(render_markdown(review), self._path)
@@ -31,8 +31,8 @@ class RdjsonlSink:
     def __init__(self, path: Path | None = None) -> None:
         self._path = path
 
-    def existing_fingerprints(self) -> frozenset[str]:
-        return frozenset()
+    def existing(self) -> Existing:
+        return Existing()
 
     def publish(self, review: Review) -> PublishResult:
         return _emit(render_rdjsonl(review), self._path)
