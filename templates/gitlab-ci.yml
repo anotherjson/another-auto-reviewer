@@ -11,5 +11,5 @@ ai-review:
   script:
     - git fetch origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
     - aar review --base "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --head "$CI_COMMIT_SHA" --sink rdjsonl --out review.rdjsonl
-    - curl -sfL https://raw.githubusercontent.com/reviewdog/reviewdog/master/install.sh | sh -s -- -b /tmp/bin
+    - curl -sfL https://raw.githubusercontent.com/reviewdog/reviewdog/v0.21.3/install.sh | sh -s -- -b /tmp/bin v0.21.3
     - /tmp/bin/reviewdog -f=rdjsonl -reporter=gitlab-mr-discussion -filter-mode=added -fail-level=none < review.rdjsonl

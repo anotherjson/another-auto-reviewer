@@ -31,14 +31,16 @@ inputs:
     description: Path to aar.toml in the repository (optional).
     required: false
   claude_version:
-    description: npm version of @anthropic-ai/claude-code to install.
-    default: latest
+    description: >-
+      npm version of @anthropic-ai/claude-code to install. Pinned to the version this
+      project was verified against for reproducibility; set to `latest` to float.
+    default: "2.1.351"
 
 runs:
   using: composite
   steps:
     - name: Install uv
-      uses: astral-sh/setup-uv@v6
+      uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       with:
         enable-cache: true
 

@@ -1,6 +1,12 @@
 from pathlib import Path
 
-from another_auto_reviewer.config import Config, env_overrides, load_config
+from another_auto_reviewer.config import (
+    DEFAULT_DENY_PATHS,
+    Config,
+    env_overrides,
+    load_config,
+    untrusted_file_values,
+)
 
 
 def test_env_overrides_coerce_types():
@@ -30,3 +36,15 @@ def test_load_config_merges_file_then_env(tmp_path: Path):
 
 def test_defaults_without_file(tmp_path: Path):
     assert load_config(tmp_path, {}) == Config()
+
+
+def test_deny_paths_are_operator_only():
+    # A PR under review must not be able to shrink the list of files the model may not read.
+    values = {"deny_paths": ["~/.ssh/**"], "severity_threshold": "high"}
+    assert untrusted_file_values(values) == {"severity_threshold": "high"}
+    assert env_overrides({"AAR_DENY_PATHS": "//srv/**, ~/.foo"}) == {
+        "deny_paths": ("//srv/**", "~/.foo")
+    }
+    # The field holds additions only; the built-in list is applied by the engine regardless.
+    assert Config().deny_paths == ()
+    assert all(not p.startswith("/") or p.startswith("//") for p in DEFAULT_DENY_PATHS)

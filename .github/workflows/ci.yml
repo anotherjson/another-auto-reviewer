@@ -44,3 +44,25 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - run: uv run --no-dev aar review --engine fake --base HEAD~1 --head HEAD --strict
+
+  image:
+    # The release workflow is the only other place the Dockerfile is built, and it pushes
+    # straight to GHCR on a tag. Build here on every change so a broken image is caught in
+    # the PR, then run the two commands a runner would.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: aar-ci:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - run: docker run --rm "aar-ci:$GITHUB_SHA" id | grep -q 'uid=1000(aar)'
+      - run: docker run --rm "aar-ci:$GITHUB_SHA" aar --version
+      - run: docker run --rm "aar-ci:$GITHUB_SHA" claude --version

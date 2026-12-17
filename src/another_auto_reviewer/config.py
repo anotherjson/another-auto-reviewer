@@ -43,6 +43,27 @@ DEFAULT_ALLOWED_TOOLS = (
     "Bash(git blame *)",
 )
 
+# Claude Code permission-rule path patterns the model may never Read. The review runs as the
+# service user, so without these a prompt-injected PR could have the model read the operator's
+# credentials (e.g. /etc/aar/env, ~/.claude/) and post them back to the PR. Always applied;
+# `deny_paths` only adds to this list, so no configuration can drop it. Pattern syntax:
+# `//` anchors at the filesystem root and `~/` at the home directory. A single leading `/`
+# is NOT absolute (it is relative to the settings source), so never use it here.
+DEFAULT_DENY_PATHS = (
+    "//etc/**",
+    "//proc/**",
+    "//run/**",
+    "//root/**",
+    "~/.claude/**",
+    "~/.ssh/**",
+    "~/.config/**",
+    "~/.aws/**",
+    "~/.netrc",
+    "~/.git-credentials",
+    "~/.npmrc",
+    "~/.docker/**",
+)
+
 
 class Config(Frozen):
     model: str = "sonnet"
@@ -58,6 +79,7 @@ class Config(Frozen):
     max_diff_bytes: int = Field(default=200_000, ge=1_000)
     exclude_paths: tuple[str, ...] = DEFAULT_EXCLUDES
     allowed_tools: tuple[str, ...] = DEFAULT_ALLOWED_TOOLS
+    deny_paths: tuple[str, ...] = ()  # added to DEFAULT_DENY_PATHS, never replacing it
     extra_instructions: str = ""
     skip_markers: tuple[str, ...] = ("[skip review]", "[no review]", "[skip aar]")
 
@@ -98,6 +120,7 @@ OPERATOR_ONLY_FIELDS = frozenset(
     {
         "claude_bin",
         "allowed_tools",
+        "deny_paths",
         "bare",
         "auth",
         "model",

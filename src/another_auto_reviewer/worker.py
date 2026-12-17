@@ -23,6 +23,7 @@ from .sinks.base import Sink
 from .sinks.gitea import GiteaSink
 from .sinks.github import GitHubSink
 from .sinks.markdown import MarkdownSink
+from .triggers.webhook import job_allowed
 
 
 class WorkerSettings:
@@ -33,6 +34,11 @@ class WorkerSettings:
     @property
     def queue_path(self) -> Path:
         return self.state_dir / "queue.sqlite"
+
+    @property
+    def forge_url(self) -> str:
+        """The one forge host jobs may clone from and report to (AAR_FORGE_URL)."""
+        return self.env.get("AAR_FORGE_URL", "")
 
     def token_for(self, forge: str) -> str:
         names = {"github": ("GITHUB_TOKEN", "GH_TOKEN"), "gitea": ("GITEA_TOKEN", "FORGEJO_TOKEN")}
@@ -80,12 +86,28 @@ def _base_for(job: ReviewJob, mirror: Path) -> str:
 def run_job(
     job: ReviewJob, settings: WorkerSettings, engine: Engine
 ) -> tuple[Review, PublishResult]:
+    # Checked before any clone: a queued job's URLs come from a webhook payload, and the
+    # forge token must never be sent to a host the operator did not configure.
+    if job.forge != "git" and settings.forge_url and not job_allowed(job, settings.forge_url):
+        raise ValueError(f"repository host not allowed by AAR_FORGE_URL: {job.clone_url}")
     (settings.state_dir / "tmp").mkdir(parents=True, exist_ok=True)
     mirror, worktree = _checkout(job, settings)
     try:
         # The head commit is untrusted: its aar.toml may tune thresholds and excludes
         # but never what gets executed or how much it may cost.
         config: Config = load_config(worktree, settings.env, trust_file=False)
+        # Claude Code rule syntax, `//` = filesystem root: the queue holds other repos'
+        # PR text and repos/ holds their mirrors, so the engine may not read either.
+        state_root = str(settings.state_dir).lstrip("/")
+        config = config.model_copy(
+            update={
+                "deny_paths": (
+                    *config.deny_paths,
+                    f"//{state_root}/queue.sqlite",
+                    f"//{state_root}/repos/**",
+                )
+            }
+        )
         base = _base_for(job, mirror)
         changeset = git.build_changeset(worktree, base, job.head_sha, three_dot=False)
         sink = sink_for(job, settings)

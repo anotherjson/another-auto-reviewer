@@ -12,12 +12,14 @@ from another_auto_reviewer.triggers.post_receive import ZERO, hook_script, jobs_
 from another_auto_reviewer.triggers.webhook import (
     create_app,
     event_type,
+    job_allowed,
     job_from_pull_request,
     verify_signature,
 )
 from tests.conftest import FIXTURES
 
 SECRET = "s3cret"
+FORGE_URL = "https://codeberg.org"
 
 
 def sig(body: bytes) -> str:
@@ -69,8 +71,38 @@ def test_job_ignores_closed_draft_and_fork(payload):
     assert job_from_pull_request(fork, "gitea") is None
 
 
+def test_job_allowed(payload):
+    job = job_from_pull_request(payload, "gitea")
+    assert job is not None
+    assert job_allowed(job, FORGE_URL)
+    assert job_allowed(job, "https://CODEBERG.org/")
+    assert not job_allowed(job, "https://example.org")
+    assert not job_allowed(job, "")
+    assert not job_allowed(job, "codeberg.org")
+    # A signed payload may still carry a downgraded or foreign clone URL.
+    downgraded = job.model_copy(update={"clone_url": "http://codeberg.org/acme/shop.git"})
+    assert not job_allowed(downgraded, FORGE_URL)
+    foreign_api = job.model_copy(update={"api_url": "https://evil.example/api/v1"})
+    assert not job_allowed(foreign_api, FORGE_URL)
+    # Local Forgejo recipe: plain http is fine only when the forge itself is http.
+    local = job.model_copy(
+        update={
+            "clone_url": "http://127.0.0.1:3999/acme/shop.git",
+            "api_url": "http://127.0.0.1:3999/api/v1",
+        }
+    )
+    assert job_allowed(local, "http://127.0.0.1:3999")
+    assert not job_allowed(local, "https://127.0.0.1:3999")
+    # GitHub's api_url is always api.github.com; only the clone host is compared.
+    gh_payload = json.loads((FIXTURES / "github_pull_request_event.json").read_text())
+    gh = job_from_pull_request(gh_payload, "github")
+    assert gh is not None and gh.api_url == "https://api.github.com"
+    assert job_allowed(gh, "https://github.com")
+    assert not job_allowed(gh, "https://ghe.example.com")
+
+
 def test_webhook_app_enqueues(tmp_path: Path, payload):
-    app = create_app(SECRET, tmp_path / "q.sqlite")
+    app = create_app(SECRET, tmp_path / "q.sqlite", forge_url=FORGE_URL)
     client = TestClient(app)
     body = json.dumps(payload).encode()
     bad = client.post(
@@ -93,6 +125,18 @@ def test_webhook_app_enqueues(tmp_path: Path, payload):
         "/webhook", content=body, headers={"X-Gitea-Signature": sig(body), "X-Gitea-Event": "push"}
     )
     assert other.status_code == 202 and other.json() == {"ignored": "push"}
+    # Correctly signed, but pointing the clone at a host the operator did not configure:
+    # rejected before anything is queued, so the forge token never leaves for evil.example.
+    evil = json.loads(json.dumps(payload))
+    evil["repository"]["clone_url"] = "https://evil.example/acme/shop.git"
+    evil_body = json.dumps(evil).encode()
+    rejected = client.post(
+        "/webhook",
+        content=evil_body,
+        headers={"X-Gitea-Signature": sig(evil_body), "X-Gitea-Event": "pull_request"},
+    )
+    assert rejected.status_code == 403
+    assert rejected.json() == {"error": "repository host not allowed"}
     health = client.get("/healthz").json()
     assert health["ok"] and health["jobs"] == {"queued": 1}
 

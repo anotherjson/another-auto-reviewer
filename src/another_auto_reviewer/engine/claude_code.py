@@ -12,16 +12,55 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ..config import Config
+from ..config import DEFAULT_DENY_PATHS, Config
 from ..model import ChangeSet, EngineResult, ReviewOutput
 from ..prompt import findings_schema, system_prompt, user_prompt
 
 # Set by Claude Code in the parent process; a nested `claude -p` refuses to start with them.
 _NESTING_VARS = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")
 
+# Forge and webhook credentials the service holds for itself. The model never needs them,
+# and a prompt-injected PR could otherwise have it read them from its own environment and
+# post them back to the PR.
+_FORGE_SECRET_VARS = (
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+    "GITEA_TOKEN",
+    "FORGEJO_TOKEN",
+    "AAR_WEBHOOK_SECRET",
+    "AAR_GIT_TOKEN",
+)
 
-def build_command(config: Config, schema: Mapping[str, Any], system_prompt_file: Path) -> list[str]:
-    """Pure: the argv for one review run. The user prompt is passed on stdin."""
+
+def deny_rules(config: Config, env: Mapping[str, str]) -> tuple[str, ...]:
+    """Pure: Claude Code permission deny rules for one review run.
+
+    One `Read(<pattern>)` per entry of DEFAULT_DENY_PATHS, which is always applied, then
+    config.deny_paths (operator additions), then the directory named by CLAUDE_CONFIG_DIR
+    when set (it holds the OAuth credentials and may live outside `~`).
+    Only Read rules: Claude Code applies them to Grep and Glob as well, whereas
+    `Grep(...)` / `Glob(...)` deny rules have no effect. Order is kept, duplicates dropped.
+    """
+    config_dir = env.get("CLAUDE_CONFIG_DIR", "").strip()
+    # `//` means the filesystem root; strip the dir's own leading slash to avoid `///`.
+    extra = (f"//{config_dir.lstrip('/')}/**",) if config_dir else ()
+    patterns = (*DEFAULT_DENY_PATHS, *config.deny_paths, *extra)
+    rules = tuple(f"Read({pattern})" for pattern in patterns)
+    return tuple(dict.fromkeys(rules))
+
+
+def build_command(
+    config: Config,
+    schema: Mapping[str, Any],
+    system_prompt_file: Path,
+    env: Mapping[str, str] | None = None,
+) -> list[str]:
+    """Pure: the argv for one review run. The user prompt is passed on stdin.
+
+    `env` is the environment the subprocess will get; it only informs the deny rules
+    (see deny_rules), which are passed as inline JSON via --settings so they apply even
+    with --bare, where no settings files are read."""
+    settings = {"permissions": {"deny": list(deny_rules(config, env or {}))}}
     base = [
         config.claude_bin,
         "-p",
@@ -43,14 +82,18 @@ def build_command(config: Config, schema: Mapping[str, Any], system_prompt_file:
         f"{config.max_budget_usd:.2f}",
         "--model",
         config.model,
+        "--settings",
+        json.dumps(settings, separators=(",", ":")),
     ]
     isolation = ["--bare"] if config.bare else ["--setting-sources", "user", "--strict-mcp-config"]
     return base + isolation
 
 
 def build_env(config: Config, env: Mapping[str, str]) -> dict[str, str]:
-    """Pure: pick credentials according to config.auth and drop nesting markers."""
-    cleaned = {k: v for k, v in env.items() if k not in _NESTING_VARS}
+    """Pure: pick credentials according to config.auth, drop nesting markers and the
+    forge/webhook secrets. Only the Anthropic credential config.auth selects is passed on."""
+    dropped = frozenset(_NESTING_VARS + _FORGE_SECRET_VARS)
+    cleaned = {k: v for k, v in env.items() if k not in dropped}
     if config.auth == "oauth":
         # An API key outranks CLAUDE_CODE_OAUTH_TOKEN, so it must not be present.
         return {k: v for k, v in cleaned.items() if k != "ANTHROPIC_API_KEY"}
@@ -95,7 +138,7 @@ class ClaudeCodeEngine:
         with tempfile.TemporaryDirectory(prefix="aar-") as tmp:
             sys_file = Path(tmp) / "system.md"
             sys_file.write_text(system_prompt(config))
-            argv = build_command(config, findings_schema(), sys_file)
+            argv = build_command(config, findings_schema(), sys_file, self._env)
             try:
                 proc = subprocess.run(
                     argv,

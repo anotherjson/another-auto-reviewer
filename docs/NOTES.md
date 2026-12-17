@@ -10,6 +10,11 @@
   repo's `.mcp.json` server was not connected. CLAUDE.md in the repo is still read.
 - `--bare` would also work but ignores `CLAUDE_CODE_OAUTH_TOKEN`; keep it as the
   `bare = true` + `auth = "api_key"` option only.
+- `--settings '{"permissions":{"deny":["Read(//path/**)", ...]}}'` (inline JSON) is honoured
+  together with `--setting-sources user --strict-mcp-config`: verified 2026-12-17 that Read
+  of a file under a denied `//` path and under `~/.claude/**` is refused while a Read inside
+  the checkout succeeds. The Read tool otherwise reads any file the user can read, anywhere
+  on disk; the CLI's own refusal of `/proc/*` is a built-in guard, not a permission rule.
 - Pass the prompt on stdin (or `< /dev/null`): without stdin the CLI waits 3 s for
   piped input and warns.
 - A nested run from inside Claude Code needs `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT`
@@ -72,6 +77,7 @@ Forgejo 17.0.3)
    HTTP with the token, open a PR via `POST /repos/aar/<repo>/pulls`, add a webhook via
    `POST /repos/aar/<repo>/hooks` with `events: ["pull_request", "pull_request_sync"]`
    and `config.url = http://127.0.0.1:8787/webhook`.
-5. `AAR_WEBHOOK_SECRET=... GITEA_TOKEN=... AAR_STATE_DIR=... aar serve --engine fake`.
+5. `AAR_WEBHOOK_SECRET=... AAR_FORGE_URL=http://127.0.0.1:3999 GITEA_TOKEN=... AAR_STATE_DIR=... aar serve --engine fake`
+   (`AAR_FORGE_URL` is required; an `http://` forge URL permits `http://` clone URLs).
 6. Push to the PR branch; `GET /healthz` shows the job; the PR shows a review and a
    summary comment. Verified 2026-12-16 with Forgejo 17.0.3 and both engines.

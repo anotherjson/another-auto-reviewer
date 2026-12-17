@@ -9,7 +9,7 @@ as markdown.
 ```bash
 # 1. install the CLI for the user that owns the repositories (e.g. `git`); see README
 npm install -g @anthropic-ai/claude-code
-uv tool install 'another-auto-reviewer @ git+ssh://git@github.com/anotherjson/another-auto-reviewer'
+uv tool install 'another-auto-reviewer @ git+https://github.com/anotherjson/another-auto-reviewer'
 
 # 2. install the hook into each bare repository
 export AAR_STATE_DIR=/var/lib/aar

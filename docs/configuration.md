@@ -20,6 +20,11 @@ the commit under review, because anyone who can open a PR controls that file.
 | `max_budget_usd` | `2.0` | Per-run spend cap (client-side estimate) |
 | `timeout_seconds` | `600` | Hard timeout for the model run |
 | `allowed_tools` | read-only set | Tools the model may use |
+| `deny_paths` | `[]` | Extra paths the model's Read, Grep and Glob may not touch, added to the built-in list (`/etc`, `/proc`, `/run`, `/root`, `~/.claude`, `~/.ssh`, `~/.config`, `~/.aws`, dotfile credentials), which always applies. Claude Code rule syntax: `//` = filesystem root, `~/` = home |
+
+Server settings are environment variables only: `AAR_STATE_DIR` (queue, mirrors,
+worktrees), `AAR_REVIEWS_DIR` (markdown output of the worker), `AAR_WEBHOOK_SECRET` and
+`AAR_FORGE_URL` (both required by `aar serve`; see [security.md](security.md)).
 
 **Repository settings** tune noise and are honoured from the repository's `aar.toml`.
 
