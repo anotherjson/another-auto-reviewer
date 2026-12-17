@@ -1,0 +1,14 @@
+{
+  "action": "synchronize",
+  "number": 7,
+  "pull_request": {
+    "number": 7,
+    "title": "Add discount helper",
+    "body": "Implements apply_discount.\n\n[skip review] is NOT present here",
+    "draft": false,
+    "html_url": "https://github.com/acme/shop/pull/7",
+    "base": {"ref": "main", "sha": "1111111111111111111111111111111111111111", "repo": {"full_name": "acme/shop"}},
+    "head": {"ref": "feat/discount", "sha": "2222222222222222222222222222222222222222", "repo": {"full_name": "acme/shop"}}
+  },
+  "repository": {"full_name": "acme/shop", "clone_url": "https://github.com/acme/shop.git"}
+}

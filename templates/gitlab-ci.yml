@@ -1,0 +1,15 @@
+# GitLab CI: run aar, emit reviewdog rdjsonl, let reviewdog post MR discussions.
+# Variables: CLAUDE_CODE_OAUTH_TOKEN (or ANTHROPIC_API_KEY), REVIEWDOG_GITLAB_API_TOKEN (api scope).
+ai-review:
+  stage: test
+  image: ghcr.io/anotherjson/another-auto-reviewer:latest
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    GIT_DEPTH: 0
+  allow_failure: true
+  script:
+    - git fetch origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+    - aar review --base "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --head "$CI_COMMIT_SHA" --sink rdjsonl --out review.rdjsonl
+    - curl -sfL https://raw.githubusercontent.com/reviewdog/reviewdog/master/install.sh | sh -s -- -b /tmp/bin
+    - /tmp/bin/reviewdog -f=rdjsonl -reporter=gitlab-mr-discussion -filter-mode=added -fail-level=none < review.rdjsonl

@@ -1,0 +1,21 @@
+# /etc/systemd/system/aar-webhook.service
+# Receives Gitea/Forgejo/GitHub webhooks and runs the review worker in-process.
+[Unit]
+Description=another-auto-reviewer webhook receiver and worker
+After=network-online.target
+
+[Service]
+User=aar
+Group=aar
+WorkingDirectory=/var/lib/aar
+EnvironmentFile=/etc/aar/env          # AAR_WEBHOOK_SECRET, GITEA_TOKEN, CLAUDE_CODE_OAUTH_TOKEN, AAR_STATE_DIR
+ExecStart=/usr/local/bin/aar serve --host 127.0.0.1 --port 8787
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/aar
+
+[Install]
+WantedBy=multi-user.target

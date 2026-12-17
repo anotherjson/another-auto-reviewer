@@ -1,0 +1,149 @@
+import hashlib
+import hmac
+import json
+from pathlib import Path
+
+import pytest
+from starlette.testclient import TestClient
+
+from another_auto_reviewer import queue as q
+from another_auto_reviewer.forge import ReviewJob
+from another_auto_reviewer.triggers.post_receive import ZERO, hook_script, jobs_from_push
+from another_auto_reviewer.triggers.webhook import (
+    create_app,
+    event_type,
+    job_from_pull_request,
+    verify_signature,
+)
+from tests.conftest import FIXTURES
+
+SECRET = "s3cret"
+
+
+def sig(body: bytes) -> str:
+    return hmac.new(SECRET.encode(), body, hashlib.sha256).hexdigest()
+
+
+@pytest.fixture
+def payload() -> dict:
+    return json.loads((FIXTURES / "gitea_pull_request_event.json").read_text())
+
+
+def test_verify_signature_variants():
+    body = b"{}"
+    assert verify_signature(SECRET, body, {"X-Gitea-Signature": sig(body)})
+    assert verify_signature(SECRET, body, {"X-Forgejo-Signature": sig(body)})
+    assert verify_signature(SECRET, body, {"X-Hub-Signature-256": "sha256=" + sig(body)})
+    assert not verify_signature(SECRET, body, {"X-Gitea-Signature": "00"})
+    assert not verify_signature(SECRET, body, {})
+
+
+def test_event_type_prefers_specific_header():
+    assert (
+        event_type(
+            {"X-Forgejo-Event": "issue_comment", "X-Forgejo-Event-Type": "pull_request_comment"}
+        )
+        == "pull_request_comment"
+    )
+    assert event_type({"X-GitHub-Event": "pull_request"}) == "pull_request"
+
+
+def test_job_from_pull_request(payload):
+    job = job_from_pull_request(payload, "gitea")
+    assert job is not None
+    assert (job.owner, job.repo, job.number) == ("acme", "shop", 3)
+    assert job.api_url == "https://codeberg.org/api/v1"
+    assert job.clone_url.endswith("acme/shop.git")
+    assert job.dedup_key == "gitea:acme/shop:#3"
+    pr = job.to_pull_request()
+    assert pr.head_sha == "b" * 40 and pr.forge == "gitea"
+
+
+def test_job_ignores_closed_draft_and_fork(payload):
+    assert job_from_pull_request({**payload, "action": "closed"}, "gitea") is None
+    draft = json.loads(json.dumps(payload))
+    draft["pull_request"]["draft"] = True
+    assert job_from_pull_request(draft, "gitea") is None
+    fork = json.loads(json.dumps(payload))
+    fork["pull_request"]["head"]["repo"]["full_name"] = "other/shop"
+    assert job_from_pull_request(fork, "gitea") is None
+
+
+def test_webhook_app_enqueues(tmp_path: Path, payload):
+    app = create_app(SECRET, tmp_path / "q.sqlite")
+    client = TestClient(app)
+    body = json.dumps(payload).encode()
+    bad = client.post(
+        "/webhook",
+        content=body,
+        headers={"X-Gitea-Signature": "nope", "X-Gitea-Event": "pull_request"},
+    )
+    assert bad.status_code == 401
+    ok = client.post(
+        "/webhook",
+        content=body,
+        headers={
+            "X-Gitea-Signature": sig(body),
+            "X-Gitea-Event": "pull_request",
+            "X-Gitea-Event-Type": "pull_request_sync",
+        },
+    )
+    assert ok.status_code == 202 and ok.json()["target"] == "gitea:acme/shop:#3"
+    other = client.post(
+        "/webhook", content=body, headers={"X-Gitea-Signature": sig(body), "X-Gitea-Event": "push"}
+    )
+    assert other.status_code == 202 and other.json() == {"ignored": "push"}
+    health = client.get("/healthz").json()
+    assert health["ok"] and health["jobs"] == {"queued": 1}
+
+
+def _job(n: int, key_num: int = 1) -> ReviewJob:
+    return ReviewJob(
+        id=f"j{n}",
+        kind="pr",
+        forge="gitea",
+        clone_url="x",
+        owner="o",
+        repo="r",
+        head_sha=f"{n:040x}",
+        number=key_num,
+        api_url="u",
+    )
+
+
+def test_queue_supersedes_and_claims_in_order(tmp_path: Path):
+    conn = q.connect(tmp_path / "q.sqlite")
+    q.enqueue(conn, _job(1, key_num=1))
+    q.enqueue(conn, _job(2, key_num=2))
+    q.enqueue(conn, _job(3, key_num=1))  # supersedes j1
+    assert q.counts(conn) == {"queued": 2, "superseded": 1}
+    first = q.claim_next(conn)
+    assert first is not None and first.id == "j2"
+    second = q.claim_next(conn)
+    assert second is not None and second.id == "j3"
+    assert q.claim_next(conn) is None
+    q.finish(conn, "j2", True, "ok")
+    q.finish(conn, "j3", False, "boom")
+    assert q.counts(conn) == {"done": 1, "failed": 1, "superseded": 1}
+    q.remember_session(conn, "k", "sess", "h")
+    assert q.previous_session(conn, "k") == ("sess", "h")
+
+
+def test_jobs_from_push(tmp_path: Path):
+    lines = [
+        f"{'1' * 40} {'2' * 40} refs/heads/main",
+        f"{ZERO} {'3' * 40} refs/heads/feature",
+        f"{'4' * 40} {ZERO} refs/heads/gone",
+        f"{'5' * 40} {'6' * 40} refs/tags/v1",
+    ]
+    jobs = jobs_from_push(lines, tmp_path / "proj.git")
+    assert [j.head_ref for j in jobs] == ["main", "feature"]
+    assert jobs[0].base_sha == "1" * 40 and jobs[1].base_sha == ""
+    assert jobs[0].repo == "proj" and jobs[0].forge == "git" and jobs[0].kind == "push"
+    assert jobs[0].dedup_key == "git:local/proj:main"
+
+
+def test_hook_script():
+    script = hook_script(Path("/var/lib/aar"), "/usr/local/bin/aar")
+    assert script.startswith("#!/bin/sh") and 'AAR_STATE_DIR="/var/lib/aar"' in script
+    assert "/usr/local/bin/aar hook post-receive" in script
