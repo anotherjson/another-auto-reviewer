@@ -93,18 +93,31 @@ def forge_from_headers(headers: Mapping[str, str]) -> str:
     return "gitea"
 
 
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _origin(url: str) -> tuple[str, str, int] | None:
+    """Pure: (scheme, lowercased host, effective port) or None for anything that is not a
+    well-formed http(s) URL. Default ports are filled in so `https://h` == `https://h:443`."""
+    parts = urlparse(url)
+    try:
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme not in _DEFAULT_PORTS or not parts.hostname:
+        return None
+    return parts.scheme, parts.hostname.lower(), port or _DEFAULT_PORTS[parts.scheme]
+
+
 def _same_host(url: str, forge_url: str) -> bool:
-    """Pure: `url` points at the operator's forge host over an acceptable scheme.
+    """Pure: `url` points at the operator's forge, host and port, over an acceptable scheme.
     http is tolerated only when the forge itself is configured as http (local test
-    instances); any URL without a hostname or with another scheme is rejected."""
-    forge, target = urlparse(forge_url), urlparse(url)
-    allowed_schemes = {"https"} | ({"http"} if forge.scheme == "http" else set())
-    return bool(
-        forge.hostname
-        and target.hostname
-        and target.hostname.lower() == forge.hostname.lower()
-        and target.scheme in allowed_schemes
-    )
+    instances). Ports count: a different port on the same host is a different server."""
+    forge, target = _origin(forge_url), _origin(url)
+    if forge is None or target is None:
+        return False
+    allowed_schemes = {"https"} | ({"http"} if forge[0] == "http" else set())
+    return target[0] in allowed_schemes and target[1:] == forge[1:]
 
 
 def job_allowed(job: ReviewJob, forge_url: str) -> bool:
