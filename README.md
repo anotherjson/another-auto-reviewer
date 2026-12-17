@@ -80,6 +80,13 @@ diagnostics, so reviewdog's reporters cover GitLab, Bitbucket and Gerrit. See
 `aar.toml` at the repository root, overridden by `AAR_*` environment variables
 (`AAR_MODEL`, `AAR_MAX_TURNS`, `AAR_SEVERITY_THRESHOLD`, ...). See `templates/aar.toml`.
 
+When the commit under review is not yours (a PR in CI, a push to a hooked server), its
+`aar.toml` may only tune filters: `severity_threshold`, `min_confidence`,
+`max_inline_findings`, `max_diff_bytes`, `exclude_paths`, `extra_instructions`,
+`skip_markers`. The binary, tools, model, budget, turn cap, timeout and auth mode come
+only from the operator's environment or an explicit `--config` path, so a pull request
+cannot make the reviewer run something else or spend more.
+
 ## How a review runs
 
 1. A trigger resolves the base and head commits (for PRs, the merge base to the head).
@@ -99,6 +106,9 @@ diagnostics, so reviewdog's reporters cover GitLab, Bitbucket and Gerrit. See
   the system prompt says so explicitly.
 - Posted bodies are stripped of images and raw HTML.
 - Never put an API key and the OAuth token in the same environment: the key wins.
+- Forge tokens reach git through `GIT_ASKPASS` and the environment, never a command
+  line, and git failures are reported with stderr only.
+- A pull request whose head repository is unknown (a deleted fork) is treated as a fork.
 
 ## Cost and noise controls
 

@@ -22,8 +22,10 @@ def test_env_overrides_coerce_types():
 
 def test_load_config_merges_file_then_env(tmp_path: Path):
     (tmp_path / "aar.toml").write_text('model = "opus"\nmax_turns = 3\nexclude_paths = ["x/**"]\n')
-    cfg = load_config(tmp_path, {"AAR_MAX_TURNS": "9"})
+    cfg = load_config(tmp_path, {"AAR_MAX_TURNS": "9"}, trust_repo=True)
     assert cfg == Config(model="opus", max_turns=9, exclude_paths=("x/**",))
+    # Without trust the repo file may only tune filters, not the model or the turn cap.
+    assert load_config(tmp_path, {}) == Config(exclude_paths=("x/**",))
 
 
 def test_defaults_without_file(tmp_path: Path):

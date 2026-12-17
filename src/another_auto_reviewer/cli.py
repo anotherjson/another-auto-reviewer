@@ -10,6 +10,9 @@ import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+import httpx
+from pydantic import ValidationError
+
 from . import __version__
 from . import queue as q
 from .config import Config, load_config
@@ -166,10 +169,9 @@ def review_forge(
         return EXIT_OK
     if forge == "github":
         merge_base = gha.merge_base_via_api(pr, token)
-        gha.prepare_checkout(repo, pr, merge_base)
     else:
         merge_base = ensure_merge_base(repo, pr.base_sha, pr.head_sha)
-        gha.prepare_checkout(repo, pr, merge_base)
+    gha.prepare_checkout(repo, pr, merge_base, token)
     changeset = build_changeset(repo, merge_base, pr.head_sha, three_dot=False)
     sink: Sink = GitHubSink(pr, token) if forge == "github" else GiteaSink(pr, token)
     review = review_changeset(
@@ -187,14 +189,28 @@ def review_forge(
 def cmd_review(args: argparse.Namespace) -> int:
     repo = args.repo.resolve()
     env = os.environ
-    config = load_config(repo, env, args.config)
+    forge_mode = args.sink in FORGE_SINKS
     try:
-        if args.sink in FORGE_SINKS:
+        # A developer's own checkout may set anything; a PR under review may not pick
+        # the binary, tools, model or budget.
+        config = load_config(repo, env, args.config, trust_repo=not forge_mode)
+    except (ValidationError, ValueError, OSError) as exc:
+        _log(f"invalid configuration: {exc}")
+        return EXIT_USAGE
+    try:
+        if forge_mode:
             return review_forge(args, repo, config, env)
         return review_local(args, repo, config)
     except (GitError, gha.TriggerError) as exc:
         _log(str(exc))
         return EXIT_USAGE
+    except httpx.HTTPStatusError as exc:
+        detail = exc.response.text[:300]
+        _log(f"forge API {exc.response.status_code} on {exc.request.url.path}: {detail}")
+        return 1 if args.strict else EXIT_OK
+    except httpx.HTTPError as exc:
+        _log(f"forge API error: {exc}")
+        return 1 if args.strict else EXIT_OK
 
 
 def cmd_serve(args: argparse.Namespace) -> int:

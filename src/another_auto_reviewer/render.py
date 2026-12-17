@@ -32,9 +32,27 @@ def _lines(f: Finding) -> str:
     return f"{f.path}:{rng}" + (" (old)" if f.side == "old" else "")
 
 
+_BACKTICKS = re.compile(r"`+")
+
+
+def code_fence(code: str) -> str:
+    """A fence longer than any backtick run inside the code, so the code cannot close it."""
+    longest = max((len(m) for m in _BACKTICKS.findall(code)), default=0)
+    return "`" * max(3, longest + 1)
+
+
+def render_suggestion(code: str) -> str:
+    """Forges apply a ```suggestion block only with the standard three-backtick fence.
+    Code that contains backtick runs gets a longer, plain fence instead: still readable,
+    not applicable with one click, and unable to escape into raw markup."""
+    fence = code_fence(code)
+    info = "suggestion" if fence == "```" else ""
+    return f"{fence}{info}\n{code.rstrip()}\n{fence}"
+
+
 def render_inline_body(f: Finding) -> str:
     head = f"{_SEVERITY_ICON[f.severity]} **{sanitize(f.title)}** · {f.severity} · {f.category}"
-    suggestion = f"\n\n```suggestion\n{f.suggestion.rstrip()}\n```" if f.suggestion else ""
+    suggestion = f"\n\n{render_suggestion(f.suggestion)}" if f.suggestion else ""
     return f"{head}\n\n{sanitize(f.body).strip()}{suggestion}\n\n{fp_marker(f)}"
 
 

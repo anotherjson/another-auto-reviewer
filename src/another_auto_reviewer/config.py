@@ -91,14 +91,47 @@ def parse_toml(text: str) -> dict[str, Any]:
     return {k: tuple(v) if isinstance(v, list) else v for k, v in data.items()}
 
 
+# Fields that decide what gets executed or how much it may cost. They are honoured only
+# from the operator's environment or an explicit --config path, never from an aar.toml
+# inside the commit under review, which anyone who can open a PR controls.
+OPERATOR_ONLY_FIELDS = frozenset(
+    {
+        "claude_bin",
+        "allowed_tools",
+        "bare",
+        "auth",
+        "model",
+        "max_turns",
+        "max_budget_usd",
+        "timeout_seconds",
+    }
+)
+
+
+def untrusted_file_values(values: Mapping[str, Any]) -> dict[str, Any]:
+    """Pure: drop operator-only keys from a repo-supplied config."""
+    return {k: v for k, v in values.items() if k not in OPERATOR_ONLY_FIELDS}
+
+
 def find_config_file(repo_dir: Path) -> Path | None:
     return next((p for p in (repo_dir / n for n in CONFIG_FILENAMES) if p.is_file()), None)
 
 
 def load_config(
-    repo_dir: Path, env: Mapping[str, str], explicit_path: Path | None = None
+    repo_dir: Path,
+    env: Mapping[str, str],
+    explicit_path: Path | None = None,
+    *,
+    trust_repo: bool = False,
 ) -> Config:
-    """Merge defaults < aar.toml < environment."""
-    path = explicit_path or find_config_file(repo_dir)
-    file_values = parse_toml(path.read_text()) if path else {}
+    """Merge defaults < aar.toml < environment. An explicit path is operator-supplied and
+    fully trusted; a file found in the repository is trusted only when `trust_repo` is
+    set (a developer reviewing their own checkout), otherwise its operator-only keys are
+    ignored."""
+    if explicit_path is not None:
+        file_values = parse_toml(explicit_path.read_text())
+    else:
+        path = find_config_file(repo_dir)
+        found = parse_toml(path.read_text()) if path else {}
+        file_values = found if trust_repo else untrusted_file_values(found)
     return Config(**{**file_values, **env_overrides(env)})

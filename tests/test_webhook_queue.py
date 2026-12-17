@@ -140,7 +140,7 @@ def test_jobs_from_push(tmp_path: Path):
     assert [j.head_ref for j in jobs] == ["main", "feature"]
     assert jobs[0].base_sha == "1" * 40 and jobs[1].base_sha == ""
     assert jobs[0].repo == "proj" and jobs[0].forge == "git" and jobs[0].kind == "push"
-    assert jobs[0].dedup_key == "git:local/proj:main"
+    assert jobs[0].dedup_key == f"git:{tmp_path / 'proj.git'}:main"
 
 
 def test_hook_script():

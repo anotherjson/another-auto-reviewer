@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 
 from ..forge import PullRequestRef
-from ..git import run_git
+from ..git import run_git, token_env
 
 
 class TriggerError(RuntimeError):
@@ -39,7 +39,7 @@ def pr_from_event(event: Mapping[str, Any], api_url: str) -> PullRequestRef:
         title=pr.get("title") or "",
         body=pr.get("body") or "",
         draft=bool(pr.get("draft")),
-        from_fork=head_repo.get("full_name", repo["full_name"]) != repo["full_name"],
+        from_fork=head_repo.get("full_name") != repo["full_name"],
         html_url=pr.get("html_url") or "",
     )
 
@@ -85,8 +85,14 @@ def merge_base_via_api(pr: PullRequestRef, token: str) -> str:
     return resp.json()["merge_base_commit"]["sha"]
 
 
-def prepare_checkout(repo_dir: Path, pr: PullRequestRef, merge_base: str) -> None:
+def prepare_checkout(
+    repo_dir: Path, pr: PullRequestRef, merge_base: str, token: str | None = None
+) -> None:
     """Make both commits available in a shallow clone and check out the PR head so the
-    working tree matches the 'new' side of the diff."""
-    run_git(repo_dir, "fetch", "--no-tags", "--depth=1", "origin", merge_base, pr.head_sha)
+    working tree matches the 'new' side of the diff. The token is needed on private
+    repositories when the checkout step did not persist credentials."""
+    with token_env(token) as env:
+        run_git(
+            repo_dir, "fetch", "--no-tags", "--depth=1", "origin", merge_base, pr.head_sha, env=env
+        )
     run_git(repo_dir, "checkout", "--detach", "--quiet", pr.head_sha)

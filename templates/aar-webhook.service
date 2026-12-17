@@ -9,6 +9,9 @@ User=aar
 Group=aar
 WorkingDirectory=/var/lib/aar
 EnvironmentFile=/etc/aar/env          # AAR_WEBHOOK_SECRET, GITEA_TOKEN, CLAUDE_CODE_OAUTH_TOKEN, AAR_STATE_DIR
+# The claude CLI writes its config and sessions under $HOME.
+Environment=HOME=/var/lib/aar
+Environment=CLAUDE_CONFIG_DIR=/var/lib/aar/.claude
 ExecStart=/usr/local/bin/aar serve --host 127.0.0.1 --port 8787
 Restart=on-failure
 RestartSec=5

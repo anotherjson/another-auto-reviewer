@@ -55,7 +55,7 @@ def sink_for(job: ReviewJob, settings: WorkerSettings) -> Sink:
 
 def _checkout(job: ReviewJob, settings: WorkerSettings) -> tuple[Path, Path]:
     """Returns (mirror, worktree). The mirror persists; the worktree is temporary."""
-    mirror = git.mirror_path(settings.state_dir, job.forge, job.owner, job.repo)
+    mirror = git.mirror_path(settings.state_dir, job.forge, job.owner, job.repo, job.clone_url)
     git.clone_or_fetch_mirror(job.clone_url, mirror, settings.token_for(job.forge) or None)
     worktree = Path(tempfile.mkdtemp(prefix="aar-wt-", dir=settings.state_dir / "tmp"))
     worktree.rmdir()
@@ -64,10 +64,17 @@ def _checkout(job: ReviewJob, settings: WorkerSettings) -> tuple[Path, Path]:
 
 
 def _base_for(job: ReviewJob, mirror: Path) -> str:
+    """The commit to diff against. A new branch is compared with the default branch; when
+    that yields the head itself (first push of the default branch, or a branch that is
+    already merged) fall back to the parent commit, and for a root commit to the empty
+    tree so the whole content is reviewed once."""
     if job.base_sha:
         return git.merge_base(mirror, job.base_sha, job.head_sha)
-    # push to a brand-new branch: compare with the default branch
-    return git.merge_base(mirror, git.default_branch(mirror), job.head_sha)
+    try:
+        base = git.merge_base(mirror, git.default_branch(mirror), job.head_sha)
+    except git.GitError:
+        base = job.head_sha
+    return base if base != job.head_sha else git.parent_or_empty_tree(mirror, job.head_sha)
 
 
 def run_job(
@@ -76,7 +83,9 @@ def run_job(
     (settings.state_dir / "tmp").mkdir(parents=True, exist_ok=True)
     mirror, worktree = _checkout(job, settings)
     try:
-        config: Config = load_config(worktree, settings.env)
+        # The head commit is untrusted: its aar.toml may tune thresholds and excludes
+        # but never what gets executed or how much it may cost.
+        config: Config = load_config(worktree, settings.env, trust_repo=False)
         base = _base_for(job, mirror)
         changeset = git.build_changeset(worktree, base, job.head_sha, three_dot=False)
         sink = sink_for(job, settings)
