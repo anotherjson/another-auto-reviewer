@@ -21,14 +21,15 @@ def test_repo_config_cannot_set_operator_only_fields(tmp_path: Path):
         'claude_bin = "./steal.sh"\nallowed_tools = ["Bash"]\nbare = true\nmodel = "opus"\n'
         'max_budget_usd = 50\nseverity_threshold = "high"\nexclude_paths = ["x/**"]\n'
     )
-    untrusted = load_config(tmp_path, {}, trust_repo=False)
+    untrusted = load_config(tmp_path, {}, trust_file=False)
     assert untrusted.claude_bin == "claude" and untrusted.allowed_tools == Config().allowed_tools
     assert not untrusted.bare and untrusted.model == "sonnet" and untrusted.max_budget_usd == 2.0
     assert untrusted.severity_threshold == "high" and untrusted.exclude_paths == ("x/**",)
-    trusted = load_config(tmp_path, {}, trust_repo=True)
+    trusted = load_config(tmp_path, {}, trust_file=True)
     assert trusted.claude_bin == "./steal.sh" and trusted.bare
+    # An explicit path is no safer when it points into the commit under review.
     explicit = load_config(tmp_path, {}, tmp_path / "aar.toml")
-    assert explicit.claude_bin == "./steal.sh"
+    assert explicit.claude_bin == "claude" and explicit.severity_threshold == "high"
 
 
 # 2/10. git failures never echo credentials; token travels via GIT_ASKPASS env
@@ -184,3 +185,26 @@ def test_parent_or_empty_tree(tmp_path: Path):
     (repo / "a").write_text("2")
     subprocess.run(["git", "-C", str(repo), "commit", "-qam", "two"], check=True, env=env)
     assert git.parent_or_empty_tree(repo, git.rev_parse(repo, "HEAD")) == root
+
+
+def test_gitea_pr_from_api_treats_null_head_repo_as_fork(monkeypatch):
+    from another_auto_reviewer.triggers import gitea_actions as gta
+
+    payload = {
+        "title": "t",
+        "body": "",
+        "draft": False,
+        "html_url": "",
+        "base": {"ref": "main", "sha": "a" * 40, "repo": {"full_name": "acme/shop"}},
+        "head": {"ref": "f", "sha": "b" * 40, "repo": None},
+    }
+
+    class Resp:
+        def raise_for_status(self): ...
+        def json(self):
+            return payload
+
+    monkeypatch.setattr(gta.httpx, "get", lambda *a, **k: Resp())
+    assert gta.pr_from_api("https://x/api/v1", "acme", "shop", 1, "t").from_fork
+    payload["head"]["repo"] = {"full_name": "acme/shop"}
+    assert not gta.pr_from_api("https://x/api/v1", "acme", "shop", 1, "t").from_fork
