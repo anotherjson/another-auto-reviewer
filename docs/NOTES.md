@@ -45,7 +45,11 @@ Forgejo 17.0.3)
   return 422; the sink retries comment by comment and moves failures to the summary.
 - Merge base without full history: `GET /repos/{o}/{r}/compare/{base}...{head}` returns
   `merge_base_commit.sha`; fetch that sha and the head with `--depth=1`.
-- Not yet exercised against a live GitHub PR (needs a repository to dogfood on).
+- Verified live on 2026-12-17 against anotherjson/another-auto-reviewer PR #1 with the
+  composite action and a subscription OAuth token: inline comments at the right lines,
+  summary edited in place across three pushes, fingerprint and location dedup both
+  exercised (a reworded title is caught by the location rule). Each run took about 3 s
+  of model time and about $0.09 estimated.
 
 ## Bare git server
 
