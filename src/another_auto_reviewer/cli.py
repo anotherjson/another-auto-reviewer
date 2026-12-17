@@ -62,7 +62,11 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--context", default="", help="PR title/description, treated as untrusted")
     r.add_argument("--strict", action="store_true", help="exit 1 if the engine failed")
 
-    s = sub.add_parser("serve", help="run the webhook receiver (and worker) for PR events")
+    s = sub.add_parser(
+        "serve",
+        help="run the webhook receiver (and worker) for PR events; "
+        "needs AAR_WEBHOOK_SECRET and AAR_FORGE_URL",
+    )
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8787)
     s.add_argument(
@@ -226,11 +230,17 @@ def cmd_serve(args: argparse.Namespace) -> int:
         _log("AAR_WEBHOOK_SECRET is required")
         return EXIT_USAGE
     settings = settings_from_env()
+    # Fail closed: without a pinned forge host a signed payload could point the bot's
+    # token at any server, since repo admins can read the webhook secret.
+    forge_url = settings.forge_url
+    if not forge_url:
+        _log("AAR_FORGE_URL is required, e.g. https://codeberg.org")
+        return EXIT_USAGE
     if not args.no_worker:
         threading.Thread(
             target=work_forever, args=(settings, make_engine(args.engine)), daemon=True
         ).start()
-    uvicorn.run(create_app(secret, settings.queue_path), host=args.host, port=args.port)
+    uvicorn.run(create_app(secret, settings.queue_path, forge_url), host=args.host, port=args.port)
     return EXIT_OK
 
 

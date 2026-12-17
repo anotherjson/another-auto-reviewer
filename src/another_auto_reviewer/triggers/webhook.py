@@ -8,6 +8,7 @@ import hmac
 import uuid
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import urlparse
 
 from ..forge import ReviewJob
 
@@ -92,7 +93,30 @@ def forge_from_headers(headers: Mapping[str, str]) -> str:
     return "gitea"
 
 
-def create_app(secret: str, queue_path, tokens: Mapping[str, str] | None = None):
+def _same_host(url: str, forge_url: str) -> bool:
+    """Pure: `url` points at the operator's forge host over an acceptable scheme.
+    http is tolerated only when the forge itself is configured as http (local test
+    instances); any URL without a hostname or with another scheme is rejected."""
+    forge, target = urlparse(forge_url), urlparse(url)
+    allowed_schemes = {"https"} | ({"http"} if forge.scheme == "http" else set())
+    return bool(
+        forge.hostname
+        and target.hostname
+        and target.hostname.lower() == forge.hostname.lower()
+        and target.scheme in allowed_schemes
+    )
+
+
+def job_allowed(job: ReviewJob, forge_url: str) -> bool:
+    """Pure: the job only talks to the forge the operator configured. A signed payload
+    is still attacker-controlled (repo admins can read the webhook secret), so its
+    clone_url and api_url must not be able to redirect the bot's token elsewhere.
+    GitHub's api_url is hardcoded to api.github.com and skipped."""
+    urls = (job.clone_url,) if job.forge == "github" else (job.clone_url, job.api_url)
+    return all(_same_host(url, forge_url) for url in urls)
+
+
+def create_app(secret: str, queue_path, forge_url: str, tokens: Mapping[str, str] | None = None):
     """Starlette app. Imported lazily so the core package has no server dependency."""
     from starlette.applications import Starlette
     from starlette.requests import Request
@@ -119,6 +143,8 @@ def create_app(secret: str, queue_path, tokens: Mapping[str, str] | None = None)
         job = job_from_pull_request(payload, forge_from_headers(request.headers))
         if job is None:
             return JSONResponse({"ignored": payload.get("action")}, status_code=202)
+        if not job_allowed(job, forge_url):
+            return JSONResponse({"error": "repository host not allowed"}, status_code=403)
         conn = q.connect(queue_path)
         try:
             q.enqueue(conn, job)

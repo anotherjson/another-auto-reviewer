@@ -21,7 +21,7 @@ jobs:
     container:
       image: ghcr.io/anotherjson/another-auto-reviewer:latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - env:
@@ -43,10 +43,13 @@ repository locally, reviews, and posts. A newer push cancels an older queued one
    request comments (on Forgejo: `read:repository`, `write:issue`).
 2. Install with the server extra for the user that will run it, and run the service.
    With systemd, copy `templates/aar-webhook.service`, set `ExecStart` to where `uv tool
-   install` put `aar` (`~/.local/bin/aar` for that user) and create `/etc/aar/env`:
+   install` put `aar` (`~/.local/bin/aar` for that user) and create `/etc/aar/env`,
+   readable by root only (`install -m 600 -o root -g root /dev/null /etc/aar/env`; systemd
+   reads it before dropping privileges, and the service user must not be able to read it):
 
    ```
    AAR_WEBHOOK_SECRET=<random string>
+   AAR_FORGE_URL=https://your.forge.example   # jobs for any other host are refused
    GITEA_TOKEN=<bot token>
    CLAUDE_CODE_OAUTH_TOKEN=<from claude setup-token>
    AAR_STATE_DIR=/var/lib/aar

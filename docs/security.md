@@ -4,6 +4,17 @@
 checkout. No edits, no network, no other shell commands. Permission prompts are denied
 (`--permission-mode dontAsk --permission-prompts none`).
 
+**What the model can read.** Read, Grep and Glob are denied the paths in `deny_paths`
+(default: `/etc`, `/proc`, `/run`, `/root`, `~/.claude`, `~/.ssh`, `~/.config`, `~/.aws`,
+`~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/.docker`), plus `CLAUDE_CONFIG_DIR` and, in
+the worker, the queue database and the mirrors of other repositories. The rules are passed
+as `--settings` deny rules on every run; operators extend them with `AAR_DENY_PATHS`
+(Claude Code syntax: `//` is the filesystem root, `~/` the home directory). Claude Code's
+own refusal to read `/proc` is not relied on. Anything else the service user can read is
+reachable by a prompt-injected review, so keep `/etc/aar/env` `root:root 0600` (systemd
+reads it before dropping privileges) and give the service user `CLAUDE_CODE_OAUTH_TOKEN`
+rather than a `claude login`, which would leave a credentials file in its home.
+
 **What the repository cannot do.** The reviewed commit's `.claude/settings.json` hooks
 and `.mcp.json` servers are not loaded (`--setting-sources user --strict-mcp-config`).
 Its `aar.toml` cannot change the binary, tools, model, budget or auth mode
@@ -18,9 +29,18 @@ repository is unknown (deleted fork) is treated as a fork. `pull_request_target`
 used.
 
 **Credentials.** Forge tokens reach git through `GIT_ASKPASS` and the environment, never
-a command line. Git errors are reported with stderr only. With the default
+a command line. Git errors are reported with stderr only. The model process gets only the
+Anthropic credential: `GITHUB_TOKEN`, `GH_TOKEN`, `GITEA_TOKEN`, `FORGEJO_TOKEN`,
+`AAR_WEBHOOK_SECRET` and `AAR_GIT_TOKEN` are removed from its environment. With the default
 `auth = oauth` any `ANTHROPIC_API_KEY` in the environment is dropped; with
 `auth = inherit` the key silently outranks the token.
+
+**Webhook.** Payloads are accepted only with a valid HMAC-SHA256 signature, and the
+receiver refuses to start without `AAR_FORGE_URL`. A job is queued only when its clone URL
+and API URL are on that host over HTTPS (HTTP only when the forge URL itself is HTTP);
+anything else gets a 403, and the worker applies the same check before cloning. Without
+this, anyone who can read the webhook secret, which repository admins can on Gitea and
+Forgejo, could sign a payload that sends the bot's forge token to their own host.
 
 **Blast radius.** The job token needs only `contents: read` and `pull-requests: write`.
 Reviews are `COMMENT` reviews, never approvals, and the job exits 0 regardless of

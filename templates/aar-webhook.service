@@ -8,7 +8,7 @@ After=network-online.target
 User=aar
 Group=aar
 WorkingDirectory=/var/lib/aar
-EnvironmentFile=/etc/aar/env          # AAR_WEBHOOK_SECRET, GITEA_TOKEN, CLAUDE_CODE_OAUTH_TOKEN, AAR_STATE_DIR
+EnvironmentFile=/etc/aar/env          # root:root 0600 (systemd reads it as root; the service user never needs to). AAR_FORGE_URL, AAR_WEBHOOK_SECRET, GITEA_TOKEN, CLAUDE_CODE_OAUTH_TOKEN, AAR_STATE_DIR
 # The claude CLI writes its config and sessions under $HOME.
 Environment=HOME=/var/lib/aar
 Environment=CLAUDE_CONFIG_DIR=/var/lib/aar/.claude
