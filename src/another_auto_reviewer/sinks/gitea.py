@@ -8,8 +8,8 @@ from typing import Any
 import httpx
 
 from ..forge import PullRequestRef
-from ..model import Finding, PublishResult, Review
-from ..render import SUMMARY_MARKER, extract_fingerprints, render_inline_body, render_summary
+from ..model import Existing, Finding, PublishResult, Review
+from ..render import SUMMARY_MARKER, existing_from_comments, render_inline_body, render_summary
 
 
 def inline_comment_payload(f: Finding) -> dict[str, Any]:
@@ -56,16 +56,16 @@ class GiteaSink:
                 return
             page += 1
 
-    def existing_fingerprints(self) -> frozenset[str]:
+    def existing(self) -> Existing:
         n = self._pr.number
         reviews = self._paginate(self._repo_path(f"pulls/{n}/reviews"))
-        bodies = [
-            c.get("body", "")
+        comments = [
+            c
             for r in reviews
             if r.get("comments_count", 1)
             for c in self._paginate(self._repo_path(f"pulls/{n}/reviews/{r['id']}/comments"))
         ]
-        return extract_fingerprints(bodies)
+        return existing_from_comments(comments, line_key="position")
 
     def _previous_summary_id(self) -> int | None:
         comments = self._paginate(self._repo_path(f"issues/{self._pr.number}/comments"))

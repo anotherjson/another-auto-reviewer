@@ -114,14 +114,12 @@ def test_publish_creates_review_and_summary(pr, mixed_changeset, config):
 def test_publish_updates_previous_summary_and_dedups(pr, mixed_changeset, config):
     old = finding(title="Already there", start_line=2, end_line=2)
     gh = FakeGitHub(
-        review_comments=[{"body": render_inline_body(old)}],
+        review_comments=[{"body": render_inline_body(old), "path": "src/app.py", "line": 2}],
         issue_comments=[{"id": 42, "body": f"old summary {SUMMARY_MARKER}"}],
     )
     sink = GitHubSink(pr, "t", client=gh.client())
-    assert sink.existing_fingerprints() == {fingerprint(old)}
-    review = apply_policy(
-        mixed_changeset, result_of(old), config, existing=sink.existing_fingerprints()
-    )
+    assert sink.existing().fingerprints == {fingerprint(old)}
+    review = apply_policy(mixed_changeset, result_of(old), config, existing=sink.existing())
     assert review.inline == () and review.skipped[0].reason == "already reported"
     res = sink.publish(review)
     assert res.ok and res.url.endswith("/99")
@@ -152,3 +150,29 @@ def test_publish_reports_api_failure(pr, mixed_changeset, config):
     review = apply_policy(mixed_changeset, result_of(finding(start_line=2, end_line=2)), config)
     res = sink.publish(review)
     assert not res.ok and "403" in res.message
+
+
+def test_location_dedup_catches_reworded_finding(pr, mixed_changeset, config):
+    old = finding(title="Division by zero when reviews == 0", start_line=2, end_line=2)
+    reworded = finding(title="Division by zero when reviews is 0", start_line=2, end_line=3)
+    gh = FakeGitHub(
+        review_comments=[
+            {"body": render_inline_body(old), "path": "src/app.py", "line": 2},
+            {"body": "a human comment, not ours", "path": "src/app.py", "line": 4},
+            {
+                "body": render_inline_body(finding(title="Outdated")),
+                "path": "src/app.py",
+                "line": None,
+            },
+        ]
+    )
+    sink = GitHubSink(pr, "t", client=gh.client())
+    existing = sink.existing()
+    assert existing.locations == {("src/app.py", 2)}
+    assert len(existing.fingerprints) == 2
+    review = apply_policy(mixed_changeset, result_of(reworded), config, existing)
+    assert review.inline == ()
+    assert review.skipped[0].reason == "already reported at this location"
+    # A finding on a different line still goes through.
+    other = finding(title="Something new", start_line=4, end_line=4)
+    assert apply_policy(mixed_changeset, result_of(other), config, existing).inline == (other,)

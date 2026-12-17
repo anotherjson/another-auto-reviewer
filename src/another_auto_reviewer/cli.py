@@ -178,7 +178,7 @@ def review_forge(
         changeset,
         config,
         make_engine(args.engine, args.fake_fixture),
-        sink.existing_fingerprints(),
+        sink.existing(),
         pr.context,
     )
     published = sink.publish(review)

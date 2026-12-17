@@ -9,8 +9,8 @@ from typing import Any
 import httpx
 
 from ..forge import PullRequestRef
-from ..model import Finding, PublishResult, Review
-from ..render import SUMMARY_MARKER, extract_fingerprints, render_inline_body, render_summary
+from ..model import Existing, Finding, PublishResult, Review
+from ..render import SUMMARY_MARKER, existing_from_comments, render_inline_body, render_summary
 
 _SIDE = {"new": "RIGHT", "old": "LEFT"}
 
@@ -70,12 +70,9 @@ class GitHubSink:
     def _repo_path(self, suffix: str) -> str:
         return f"/repos/{self._pr.owner}/{self._pr.repo}/{suffix}"
 
-    def existing_fingerprints(self) -> frozenset[str]:
-        bodies = [
-            c.get("body", "")
-            for c in self._paginate(self._repo_path(f"pulls/{self._pr.number}/comments"))
-        ]
-        return extract_fingerprints(bodies)
+    def existing(self) -> Existing:
+        comments = self._paginate(self._repo_path(f"pulls/{self._pr.number}/comments"))
+        return existing_from_comments(list(comments), line_key="line")
 
     def _previous_summary_id(self) -> int | None:
         comments = self._paginate(self._repo_path(f"issues/{self._pr.number}/comments"))

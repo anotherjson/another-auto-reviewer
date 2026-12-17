@@ -53,7 +53,9 @@ class FakeGitea:
         if request.method == "GET" and path.endswith("/pulls/3/reviews"):
             return httpx.Response(200, json=[{"id": 11, "comments_count": len(self.bodies)}])
         if request.method == "GET" and path.endswith("/reviews/11/comments"):
-            return httpx.Response(200, json=[{"body": b} for b in self.bodies])
+            return httpx.Response(
+                200, json=[{"body": b, "path": "src/app.py", "position": 2} for b in self.bodies]
+            )
         if request.method == "GET" and path.endswith("/issues/3/comments"):
             items = [{"id": self.summary_id, "body": SUMMARY_MARKER}] if self.summary_id else []
             return httpx.Response(200, json=items)
@@ -86,8 +88,9 @@ def test_existing_fingerprints_and_summary_update(pr, mixed_changeset, config):
     old = finding(title="Seen before", start_line=2, end_line=2)
     fake = FakeGitea(review_comment_bodies=[render_inline_body(old)], summary_id=77)
     sink = GiteaSink(pr, "t", client=fake.client())
-    assert sink.existing_fingerprints() == {fingerprint(old)}
-    review = apply_policy(mixed_changeset, result_of(old), config, sink.existing_fingerprints())
+    assert sink.existing().fingerprints == {fingerprint(old)}
+    assert sink.existing().locations == {("src/app.py", 2)}
+    review = apply_policy(mixed_changeset, result_of(old), config, sink.existing())
     res = sink.publish(review)
     assert res.ok and res.url.endswith("/5u")
     assert any(m == "PATCH" and p.endswith("/issues/comments/77") for m, p, _ in fake.calls)

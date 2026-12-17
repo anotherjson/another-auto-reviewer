@@ -7,7 +7,7 @@ from pathlib import Path
 from .config import Config
 from .engine.base import Engine
 from .git import build_changeset
-from .model import ChangeSet, EngineResult, PublishResult, Review
+from .model import NOTHING_POSTED, ChangeSet, EngineResult, Existing, PublishResult, Review
 from .policy import apply_policy, prune_changeset, should_skip
 from .sinks.base import Sink
 
@@ -16,7 +16,7 @@ def review_changeset(
     changeset: ChangeSet,
     config: Config,
     engine: Engine,
-    existing: frozenset[str] = frozenset(),
+    existing: Existing = NOTHING_POSTED,
     context: str = "",
 ) -> Review:
     pruned = prune_changeset(changeset, config)
@@ -39,5 +39,5 @@ def review_and_publish(
     context: str = "",
 ) -> tuple[Review, PublishResult]:
     changeset = build_changeset(repo_dir, base, head)
-    review = review_changeset(changeset, config, engine, sink.existing_fingerprints(), context)
+    review = review_changeset(changeset, config, engine, sink.existing(), context)
     return review, sink.publish(review)

@@ -1,5 +1,5 @@
 from another_auto_reviewer.config import Config
-from another_auto_reviewer.model import EngineResult
+from another_auto_reviewer.model import EngineResult, Existing
 from another_auto_reviewer.policy import (
     apply_policy,
     fingerprint,
@@ -44,7 +44,7 @@ def test_apply_policy_splits_and_filters(mixed_changeset, config):
         mixed_changeset,
         result_of(inline_ok, outside, low_conf, nit, dup),
         cfg,
-        existing=frozenset({fingerprint(dup)}),
+        existing=Existing(fingerprints=frozenset({fingerprint(dup)})),
     )
     assert review.inline == (inline_ok,)
     assert review.summary_only == (outside,)

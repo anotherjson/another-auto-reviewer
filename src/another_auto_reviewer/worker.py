@@ -90,7 +90,7 @@ def run_job(
         changeset = git.build_changeset(worktree, base, job.head_sha, three_dot=False)
         sink = sink_for(job, settings)
         context = f"Title: {job.title}\n\n{job.body}".strip() if job.title else ""
-        review = review_changeset(changeset, config, engine, sink.existing_fingerprints(), context)
+        review = review_changeset(changeset, config, engine, sink.existing(), context)
         published = sink.publish(review)
         if job.kind == "push" and job.forge == "git":
             # Attach the review to the commit as a git note and push the notes ref back
