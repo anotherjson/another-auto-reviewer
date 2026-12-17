@@ -11,3 +11,5 @@ def cost_per_thousand(total_usd: float, reviews: int) -> float:
 def apply_discount(total: float, pct: float) -> float:
     """Apply a percentage discount, e.g. pct=15 for 15%."""
     return total - total * pct / 100
+
+# trigger re-review
