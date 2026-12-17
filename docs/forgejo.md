@@ -30,9 +30,9 @@ jobs:
         run: aar review --sink auto
 ```
 
-The runner's `GITHUB_TOKEN` posts the comments. The image is built from `Dockerfile`
-by the release workflow on each tag; it is private unless the package is made public,
-so either grant the runner pull access or build the image into your own registry.
+The runner's `GITHUB_TOKEN` posts the comments. The image is public on GHCR and is
+built from `Dockerfile` by the release workflow on each tag; `:latest` is the newest
+release. Build it into your own registry if your runners cannot reach ghcr.io.
 
 ## B. Webhook service (any instance, no Actions needed)
 
