@@ -39,11 +39,10 @@ that is updated in place. Findings already posted are not repeated.
 ## Install
 
 Prerequisites: `git`, [`uv`](https://docs.astral.sh/uv/), Node.js (for the `claude` CLI).
-The repository is private, so use a URL your git credentials can reach.
 
 ```bash
 npm install -g @anthropic-ai/claude-code                                      # the `claude` CLI
-uv tool install 'another-auto-reviewer[server] @ git+ssh://git@github.com/anotherjson/another-auto-reviewer'
+uv tool install 'another-auto-reviewer[server] @ git+https://github.com/anotherjson/another-auto-reviewer'
 aar review --base main                                                        # review your branch
 ```
 

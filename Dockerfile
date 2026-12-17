@@ -1,16 +1,22 @@
 # Runtime image: git + uv + Claude Code CLI + aar, running as a non-root user.
-FROM node:24-bookworm-slim AS base
-ARG CLAUDE_CODE_VERSION=latest
+# node:24-bookworm-slim, pinned by digest (Dependabot bumps it).
+FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS base
+ARG CLAUDE_CODE_VERSION=2.1.351
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates curl \
  && rm -rf /var/lib/apt/lists/* \
  && npm install --global --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+# uv 0.8.0, pinned by digest.
+COPY --from=ghcr.io/astral-sh/uv:0.8.0@sha256:5778d479c0fd7995fedd44614570f38a9d849256851f2786c451c220d7bd8ccd /uv /uvx /usr/local/bin/
 
-RUN useradd --create-home --uid 1000 --shell /bin/bash aar 2>/dev/null || true
+# The node image ships user `node` at uid 1000; replace it so `aar` owns that uid.
+RUN userdel -r node && useradd --create-home --uid 1000 --shell /bin/bash aar
 WORKDIR /opt/aar
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
+# The slim image has no system Python, so uv downloads one. Keep it out of /root (0700)
+# so the non-root `aar` user can execute the interpreter the venv points at.
+ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python
 RUN uv sync --frozen --no-dev --extra server \
  && ln -s /opt/aar/.venv/bin/aar /usr/local/bin/aar \
  && mkdir -p /state && chown -R aar:aar /opt/aar /state
