@@ -6,8 +6,8 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates curl \
  && rm -rf /var/lib/apt/lists/* \
  && npm install --global --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
-# uv 0.8.0, pinned by digest.
-COPY --from=ghcr.io/astral-sh/uv:0.8.0@sha256:5778d479c0fd7995fedd44614570f38a9d849256851f2786c451c220d7bd8ccd /uv /uvx /usr/local/bin/
+# uv 0.13.17, pinned by digest.
+COPY --from=ghcr.io/astral-sh/uv:0.13.17@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9 /uv /uvx /usr/local/bin/
 
 # The node image ships user `node` at uid 1000; replace it so `aar` owns that uid.
 RUN userdel -r node && useradd --create-home --uid 1000 --shell /bin/bash aar
