@@ -1,4 +1,4 @@
-# Verified facts (Phase 0 spikes, 2026-12-16)
+# Verified facts and spike notes
 
 ## Headless Claude Code (CLI 2.1.351)
 
