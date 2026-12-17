@@ -122,16 +122,13 @@ def load_config(
     env: Mapping[str, str],
     explicit_path: Path | None = None,
     *,
-    trust_repo: bool = False,
+    trust_file: bool = False,
 ) -> Config:
-    """Merge defaults < aar.toml < environment. An explicit path is operator-supplied and
-    fully trusted; a file found in the repository is trusted only when `trust_repo` is
-    set (a developer reviewing their own checkout), otherwise its operator-only keys are
-    ignored."""
-    if explicit_path is not None:
-        file_values = parse_toml(explicit_path.read_text())
-    else:
-        path = find_config_file(repo_dir)
-        found = parse_toml(path.read_text()) if path else {}
-        file_values = found if trust_repo else untrusted_file_values(found)
+    """Merge defaults < aar.toml < environment. `trust_file` says whether the config
+    file (explicit or found in the repository) may set operator-only keys. It is True
+    only when a developer reviews their own checkout; in CI the file lives in the commit
+    under review, whoever supplied its path, so its operator-only keys are ignored."""
+    path = explicit_path or find_config_file(repo_dir)
+    found = parse_toml(path.read_text()) if path else {}
+    file_values = found if trust_file else untrusted_file_values(found)
     return Config(**{**file_values, **env_overrides(env)})

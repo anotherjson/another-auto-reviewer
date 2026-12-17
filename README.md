@@ -24,7 +24,7 @@ that is updated in place. Findings already posted are not repeated.
 | 🟠 high | `pricing.py:13` | Percentage discount not divided by 100 |
 | 🟡 medium | `pricing.py:8` | Division by zero when reviews == 0 |
 
-<sub>cost ≈ $0.09 · 2 turns · 3s · advisory, not blocking</sub>
+<sub>cost ≈ $0.090 · 2 turns · 3s · 86d954642f53 · advisory, not blocking</sub>
 
 ## Pick your setup
 
@@ -36,17 +36,22 @@ that is updated in place. Findings already posted are not repeated.
 | GitLab, Bitbucket, Gerrit | [docs/other-forges.md](docs/other-forges.md) | via reviewdog |
 | Just a terminal | [docs/cli.md](docs/cli.md) | 1 min |
 
-Every setup needs one credential: run `claude setup-token` on your machine and store the
-result as `CLAUDE_CODE_OAUTH_TOKEN` (subscription billing), or store an
-`ANTHROPIC_API_KEY` (API billing). Never set both.
+## Install
 
-## Install the CLI
+Prerequisites: `git`, [`uv`](https://docs.astral.sh/uv/), Node.js (for the `claude` CLI).
+The repository is private, so use a URL your git credentials can reach.
 
 ```bash
-uv tool install git+https://github.com/anotherjson/another-auto-reviewer   # gives `aar`
-npm install -g @anthropic-ai/claude-code                                     # gives `claude`
-aar review --base main                                                       # review your branch
+npm install -g @anthropic-ai/claude-code                                      # the `claude` CLI
+uv tool install 'another-auto-reviewer[server] @ git+ssh://git@github.com/anotherjson/another-auto-reviewer'
+aar review --base main                                                        # review your branch
 ```
+
+## One credential, every setup
+
+Run `claude setup-token` once and store the result as `CLAUDE_CODE_OAUTH_TOKEN`
+(subscription billing), or store an `ANTHROPIC_API_KEY` (API billing). The setup pages
+say where it goes. Do not set both.
 
 ## Tune it
 

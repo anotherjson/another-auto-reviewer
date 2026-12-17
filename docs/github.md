@@ -50,13 +50,13 @@ and one summary comment; later pushes update the summary and add only new findin
 | `max_budget_usd` | `2.00` | Per-run cap (client-side estimate) |
 | `max_turns` | `12` | Agent turn cap |
 | `severity_threshold` | `low` | Lowest severity posted |
-| `config_path` | | Path to an `aar.toml` in the repo |
+| `config_path` | | Path to an `aar.toml` in the repo (repository keys only; see [configuration.md](configuration.md)) |
 | `claude_version` | `latest` | npm version of `@anthropic-ai/claude-code` |
 
 ## Notes
 
 - Private repositories work; the action fetches the merge base with `github_token`.
 - Pin the action to a tag or commit SHA for production.
-- Manual run from a terminal against any PR you can read:
-  `GITHUB_TOKEN=$(gh auth token) aar review --sink github --pr owner/repo#12`
-  (run inside a clone of that repository).
+- Manual run from a terminal against any PR you can read, inside a clone of that
+  repository: `GITHUB_TOKEN=$(gh auth token) aar review --sink github --pr owner/repo#12`.
+  It fetches and checks out the PR head in that clone, so use a scratch clone.

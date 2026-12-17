@@ -18,8 +18,9 @@ repository is unknown (deleted fork) is treated as a fork. `pull_request_target`
 used.
 
 **Credentials.** Forge tokens reach git through `GIT_ASKPASS` and the environment, never
-a command line. Git errors are reported with stderr only. Do not set `ANTHROPIC_API_KEY`
-and `CLAUDE_CODE_OAUTH_TOKEN` together: the key wins silently.
+a command line. Git errors are reported with stderr only. With the default
+`auth = oauth` any `ANTHROPIC_API_KEY` in the environment is dropped; with
+`auth = inherit` the key silently outranks the token.
 
 **Blast radius.** The job token needs only `contents: read` and `pull-requests: write`.
 Reviews are `COMMENT` reviews, never approvals, and the job exits 0 regardless of

@@ -33,12 +33,13 @@ the commit under review, because anyone who can open a PR controls that file.
 | `extra_instructions` | | Appended to the review prompt (project rules, focus areas) |
 | `skip_markers` | `[skip review]` ... | In the PR title or body, skips the run |
 
-When you review your own checkout with `aar review`, the local `aar.toml` is fully
-trusted.
+Only `aar review` with the `markdown` or `rdjsonl` sink, a developer reviewing their
+own checkout, trusts the file fully. A forge sink is CI behaviour even from a terminal.
 
 ## Deduplication
 
 Each inline comment carries a hidden fingerprint (file, category, normalised title).
 On later pushes a finding is skipped when its fingerprint was already posted, or when
-its line range covers an existing bot comment on the same file. Outdated comments and
-human comments never suppress a finding.
+its line range covers an existing bot comment on the same file. An outdated comment
+(its line no longer exists) still counts by fingerprint but not by location. Human
+comments never suppress a finding.

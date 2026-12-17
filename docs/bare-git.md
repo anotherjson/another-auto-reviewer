@@ -7,9 +7,9 @@ as markdown.
 ## Setup (on the server)
 
 ```bash
-# 1. install the CLI for the user that owns the repositories (e.g. `git`)
-uv tool install git+https://github.com/anotherjson/another-auto-reviewer
+# 1. install the CLI for the user that owns the repositories (e.g. `git`); see README
 npm install -g @anthropic-ai/claude-code
+uv tool install 'another-auto-reviewer @ git+ssh://git@github.com/anotherjson/another-auto-reviewer'
 
 # 2. install the hook into each bare repository
 export AAR_STATE_DIR=/var/lib/aar
@@ -32,7 +32,7 @@ git fetch origin refs/notes/review:refs/notes/review
 git log --notes=review          # review text under each reviewed commit
 ```
 
-or open `$AAR_REVIEWS_DIR/<owner>/<repo>/<sha>.md`.
+or open `$AAR_REVIEWS_DIR/local/<repo>/<first 12 chars of sha>.md`.
 
 ## What is compared
 
@@ -40,6 +40,7 @@ or open `$AAR_REVIEWS_DIR/<owner>/<repo>/<sha>.md`.
 |---|---|
 | Existing branch | The previous tip of that branch |
 | New branch | Merge base with the default branch |
+| New branch already merged, or first push of the default branch | Parent commit |
 | First commit of the repository | Empty tree (everything is reviewed once) |
 
 Each review is a fresh, stateless `claude -p` run in a temporary worktree.

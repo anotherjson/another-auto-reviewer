@@ -30,18 +30,20 @@ jobs:
         run: aar review --sink auto
 ```
 
-The runner's `GITHUB_TOKEN` posts the comments. If you do not use the container image,
-install `git`, `uv`, `claude` and `aar` in your own image first.
+The runner's `GITHUB_TOKEN` posts the comments. The image is built from `Dockerfile`
+by the release workflow on each tag; it is private unless the package is made public,
+so either grant the runner pull access or build the image into your own registry.
 
 ## B. Webhook service (any instance, no Actions needed)
 
 One long-running process receives webhooks, queues a job per push, mirrors the
 repository locally, reviews, and posts. A newer push cancels an older queued one.
 
-1. Create an access token for a bot user with repository read and pull request write
-   scopes.
-2. Run the service. With systemd, copy `templates/aar-webhook.service` and create
-   `/etc/aar/env`:
+1. Create an access token for a bot user that can read the repository and write pull
+   request comments (on Forgejo: `read:repository`, `write:issue`).
+2. Install with the server extra for the user that will run it, and run the service.
+   With systemd, copy `templates/aar-webhook.service`, set `ExecStart` to where `uv tool
+   install` put `aar` (`~/.local/bin/aar` for that user) and create `/etc/aar/env`:
 
    ```
    AAR_WEBHOOK_SECRET=<random string>
