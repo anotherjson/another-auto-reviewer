@@ -2,7 +2,7 @@
 # Variables: CLAUDE_CODE_OAUTH_TOKEN (or ANTHROPIC_API_KEY), REVIEWDOG_GITLAB_API_TOKEN (api scope).
 ai-review:
   stage: test
-  image: ghcr.io/anotherjson/another-auto-reviewer:latest
+  image: ghcr.io/anotherjson/another-auto-reviewer:latest   # image has no ENTRYPOINT, so the runner's shell works
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   variables:

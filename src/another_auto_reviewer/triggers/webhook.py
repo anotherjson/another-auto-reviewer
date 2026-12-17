@@ -61,7 +61,9 @@ def job_from_pull_request(payload: Mapping[str, Any], forge: str) -> ReviewJob |
         return None
     repo = payload["repository"]
     head_repo = (pr.get("head") or {}).get("repo") or {}
-    if head_repo.get("full_name", repo["full_name"]) != repo["full_name"]:
+    # A deleted fork arrives as head.repo == null; its commits are still fetchable
+    # through refs/pull/N/head, so treat "unknown" as foreign.
+    if head_repo.get("full_name") != repo["full_name"]:
         return None
     owner, name = repo["full_name"].split("/", 1)
     return ReviewJob(

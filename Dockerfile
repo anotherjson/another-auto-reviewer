@@ -16,6 +16,6 @@ RUN uv sync --frozen --no-dev --extra server \
  && mkdir -p /state && chown -R aar:aar /opt/aar /state
 
 USER aar
-ENV AAR_STATE_DIR=/state
-ENTRYPOINT ["aar"]
-CMD ["--help"]
+ENV AAR_STATE_DIR=/state HOME=/home/aar
+# No ENTRYPOINT: CI runners (GitLab, Forgejo) start the container with their own shell.
+CMD ["aar", "--help"]

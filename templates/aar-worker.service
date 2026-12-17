@@ -8,6 +8,9 @@ After=network-online.target
 User=git
 WorkingDirectory=/var/lib/aar
 EnvironmentFile=/etc/aar/env          # CLAUDE_CODE_OAUTH_TOKEN, AAR_STATE_DIR, AAR_REVIEWS_DIR
+# The claude CLI writes its config and sessions under $HOME.
+Environment=HOME=/var/lib/aar
+Environment=CLAUDE_CONFIG_DIR=/var/lib/aar/.claude
 ExecStart=/usr/local/bin/aar work
 Restart=on-failure
 RestartSec=5

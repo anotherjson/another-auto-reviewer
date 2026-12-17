@@ -62,7 +62,9 @@ class ReviewJob(Frozen):
     def dedup_key(self) -> str:
         """Jobs sharing this key supersede each other: newest push wins."""
         target = f"#{self.number}" if self.number is not None else self.head_ref
-        return f"{self.forge}:{self.full_name}:{target}"
+        # Local bare repos are identified by path: two `app.git` must not collide.
+        source = self.clone_url if self.forge == "git" else self.full_name
+        return f"{self.forge}:{source}:{target}"
 
     def to_pull_request(self) -> PullRequestRef:
         if self.number is None or self.forge == "git":

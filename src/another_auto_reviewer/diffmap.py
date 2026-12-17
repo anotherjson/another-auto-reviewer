@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 from collections.abc import Iterable, Iterator
 from itertools import groupby
@@ -9,7 +10,64 @@ from itertools import groupby
 from .model import FileDiff, FileStatus, Finding
 
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-_DIFF_HEADER = re.compile(r'^diff --git (?:a/|")?(.*?)"? (?:b/|")?(.*?)"?$')
+_DEV_NULL = "/dev/null"
+
+
+def unquote_path(raw: str) -> str:
+    """Git C-quotes paths with special or non-ASCII characters: "docs/caf\303\251.md".
+    The escapes are byte escapes, so evaluate as a bytes literal and decode UTF-8."""
+    text = raw.strip()
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        try:
+            return ast.literal_eval("b" + text).decode("utf-8", "replace")
+        except (SyntaxError, ValueError):
+            return text[1:-1]
+    return text
+
+
+def _strip_prefix(path: str) -> str:
+    return path[2:] if path[:2] in {"a/", "b/"} else path
+
+
+def _header_paths(header: str) -> tuple[str, str]:
+    """Parse `diff --git a/X b/Y`. Unquoted paths may contain spaces, so prefer the split
+    where both halves name the same path; otherwise take the first ` b/` boundary."""
+    rest = header[len("diff --git ") :]
+    if rest.startswith('"'):
+        parts = re.findall(r'"(?:[^"\\]|\\.)*"|\S+', rest)
+        if len(parts) >= 2:
+            return _strip_prefix(unquote_path(parts[0])), _strip_prefix(unquote_path(parts[1]))
+    splits = [m.start() for m in re.finditer(r" b/", rest)]
+    same = next((i for i in splits if rest[:i] == "a/" + rest[i + 3 :]), None)
+    cut = same if same is not None else (splits[0] if splits else len(rest))
+    return _strip_prefix(rest[:cut]), _strip_prefix(rest[cut + 1 :])
+
+
+def _marker_path(chunk: list[str], marker: str) -> str | None:
+    """Path from a `--- a/X` or `+++ b/Y` line, if present (binary diffs have none)."""
+    line = next((ln for ln in chunk[:12] if ln.startswith(marker)), None)
+    if line is None:
+        return None
+    raw = line[len(marker) :].split("\t", 1)[0]
+    path = unquote_path(raw)
+    return None if path == _DEV_NULL else _strip_prefix(path)
+
+
+def _rename_paths(chunk: list[str]) -> tuple[str | None, str | None]:
+    old = next(
+        (ln[len("rename from ") :] for ln in chunk[:12] if ln.startswith("rename from ")), None
+    )
+    new = next((ln[len("rename to ") :] for ln in chunk[:12] if ln.startswith("rename to ")), None)
+    return (unquote_path(old) if old else None, unquote_path(new) if new else None)
+
+
+def file_paths(chunk: list[str]) -> tuple[str, str]:
+    """Pure: (old_path, new_path) using the most reliable source available: rename
+    lines, then ---/+++ markers, then the diff --git header."""
+    h_old, h_new = _header_paths(chunk[0])
+    r_old, r_new = _rename_paths(chunk)
+    m_old, m_new = _marker_path(chunk, "--- "), _marker_path(chunk, "+++ ")
+    return (r_old or m_old or h_old), (r_new or m_new or h_new)
 
 
 def _split_files(text: str) -> Iterator[list[str]]:
@@ -74,8 +132,7 @@ def _hunk_lines(chunk: list[str]) -> tuple[frozenset[int], frozenset[int]]:
 
 
 def _parse_file(chunk: list[str]) -> FileDiff:
-    m = _DIFF_HEADER.match(chunk[0])
-    old, new = (m.group(1), m.group(2)) if m else ("", "")
+    old, new = file_paths(chunk)
     status = _status(chunk, old, new)
     path = old if status == "deleted" else new
     new_lines, old_lines = _hunk_lines(chunk)
