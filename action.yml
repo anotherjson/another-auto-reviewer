@@ -32,9 +32,9 @@ inputs:
     required: false
   claude_version:
     description: >-
-      npm version of @anthropic-ai/claude-code to install. Pinned to the version this
-      project was verified against for reproducibility; set to `latest` to float.
-    default: "2.1.351"
+      npm version of @anthropic-ai/claude-code to install. Defaults to the newest release;
+      pin a version if a release breaks you.
+    default: latest
 
 runs:
   using: composite
