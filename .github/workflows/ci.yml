@@ -43,4 +43,4 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - run: uv run --no-dev aar review --engine fake --base origin/main --head HEAD --strict
+      - run: uv run --no-dev aar review --engine fake --base HEAD~1 --head HEAD --strict
