@@ -85,7 +85,7 @@ def run_job(
     try:
         # The head commit is untrusted: its aar.toml may tune thresholds and excludes
         # but never what gets executed or how much it may cost.
-        config: Config = load_config(worktree, settings.env, trust_repo=False)
+        config: Config = load_config(worktree, settings.env, trust_file=False)
         base = _base_for(job, mirror)
         changeset = git.build_changeset(worktree, base, job.head_sha, three_dot=False)
         sink = sink_for(job, settings)

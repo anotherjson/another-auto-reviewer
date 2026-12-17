@@ -42,6 +42,6 @@ def pr_from_api(api_url: str, owner: str, repo: str, number: int, token: str) ->
         title=pr.get("title") or "",
         body=pr.get("body") or "",
         draft=bool(pr.get("draft")),
-        from_fork=head_repo.get("full_name") not in (None, base_repo.get("full_name")),
+        from_fork=head_repo.get("full_name") != (base_repo.get("full_name") or f"{owner}/{repo}"),
         html_url=pr.get("html_url") or "",
     )

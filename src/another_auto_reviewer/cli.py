@@ -193,7 +193,7 @@ def cmd_review(args: argparse.Namespace) -> int:
     try:
         # A developer's own checkout may set anything; a PR under review may not pick
         # the binary, tools, model or budget.
-        config = load_config(repo, env, args.config, trust_repo=not forge_mode)
+        config = load_config(repo, env, args.config, trust_file=not forge_mode)
     except (ValidationError, ValueError, OSError) as exc:
         _log(f"invalid configuration: {exc}")
         return EXIT_USAGE
