@@ -2,7 +2,12 @@ import json
 from pathlib import Path
 
 from another_auto_reviewer.config import Config
-from another_auto_reviewer.engine.claude_code import build_command, build_env, parse_result
+from another_auto_reviewer.engine.claude_code import (
+    build_command,
+    build_env,
+    deny_rules,
+    parse_result,
+)
 from another_auto_reviewer.engine.fake import FakeEngine
 from another_auto_reviewer.prompt import findings_schema
 
@@ -47,6 +52,53 @@ def test_build_command_default_isolation(tmp_path: Path):
 def test_build_command_bare(tmp_path: Path):
     argv = build_command(Config(bare=True), findings_schema(), tmp_path / "s.md")
     assert "--bare" in argv and "--setting-sources" not in argv
+
+
+def _deny_list(argv: list[str]) -> list[str]:
+    return json.loads(argv[argv.index("--settings") + 1])["permissions"]["deny"]
+
+
+def test_build_command_has_deny_settings(tmp_path: Path):
+    deny = _deny_list(build_command(Config(), findings_schema(), tmp_path / "s.md"))
+    assert "Read(//etc/**)" in deny and "Read(~/.claude/**)" in deny
+    # A single leading slash is relative to the settings source, not the filesystem root.
+    assert not any(r.startswith("Read(/") and not r.startswith("Read(//") for r in deny)
+    assert all(r.startswith("Read(") for r in deny)
+    env = {"CLAUDE_CONFIG_DIR": "/var/lib/aar/.claude"}
+    with_dir = _deny_list(build_command(Config(), findings_schema(), tmp_path / "s.md", env))
+    assert "Read(//var/lib/aar/.claude/**)" in with_dir
+    # The isolation tail still comes last, in both modes.
+    assert build_command(Config(bare=True), findings_schema(), tmp_path / "s.md")[-1] == "--bare"
+
+
+def test_deny_rules_dedup_and_empty_env():
+    cfg = Config(deny_paths=("//etc/**", "~/.claude/**", "//etc/**"))
+    assert deny_rules(cfg, {}) == ("Read(//etc/**)", "Read(~/.claude/**)")
+    assert deny_rules(cfg, {"CLAUDE_CONFIG_DIR": ""}) == deny_rules(cfg, {})
+    assert deny_rules(cfg, {"CLAUDE_CONFIG_DIR": "/etc"}) == deny_rules(cfg, {})
+    assert deny_rules(cfg, {"CLAUDE_CONFIG_DIR": "/opt/cc"})[-1] == "Read(//opt/cc/**)"
+    assert deny_rules(Config(deny_paths=()), {}) == ()
+
+
+def test_build_env_drops_forge_secrets():
+    env = {
+        "GITHUB_TOKEN": "g",
+        "GH_TOKEN": "g",
+        "GITEA_TOKEN": "g",
+        "FORGEJO_TOKEN": "f",
+        "AAR_WEBHOOK_SECRET": "w",
+        "AAR_GIT_TOKEN": "t",
+        "AAR_MAX_TURNS": "3",
+        "CLAUDE_CODE_OAUTH_TOKEN": "o",
+        "PATH": "x",
+    }
+    assert set(build_env(Config(auth="oauth"), env)) == {
+        "AAR_MAX_TURNS",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "PATH",
+    }
+    # Scrubbing does not depend on the auth mode.
+    assert "GITHUB_TOKEN" not in build_env(Config(auth="inherit"), env)
 
 
 def test_build_env_auth_modes():
