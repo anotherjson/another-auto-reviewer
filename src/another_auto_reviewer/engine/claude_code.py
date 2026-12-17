@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ..config import Config
+from ..config import DEFAULT_DENY_PATHS, Config
 from ..model import ChangeSet, EngineResult, ReviewOutput
 from ..prompt import findings_schema, system_prompt, user_prompt
 
@@ -35,15 +35,17 @@ _FORGE_SECRET_VARS = (
 def deny_rules(config: Config, env: Mapping[str, str]) -> tuple[str, ...]:
     """Pure: Claude Code permission deny rules for one review run.
 
-    One `Read(<pattern>)` per entry of config.deny_paths, plus the directory named by
-    CLAUDE_CONFIG_DIR when set (it holds the OAuth credentials and may live outside `~`).
+    One `Read(<pattern>)` per entry of DEFAULT_DENY_PATHS, which is always applied, then
+    config.deny_paths (operator additions), then the directory named by CLAUDE_CONFIG_DIR
+    when set (it holds the OAuth credentials and may live outside `~`).
     Only Read rules: Claude Code applies them to Grep and Glob as well, whereas
     `Grep(...)` / `Glob(...)` deny rules have no effect. Order is kept, duplicates dropped.
     """
     config_dir = env.get("CLAUDE_CONFIG_DIR", "").strip()
     # `//` means the filesystem root; strip the dir's own leading slash to avoid `///`.
     extra = (f"//{config_dir.lstrip('/')}/**",) if config_dir else ()
-    rules = tuple(f"Read({pattern})" for pattern in (*config.deny_paths, *extra))
+    patterns = (*DEFAULT_DENY_PATHS, *config.deny_paths, *extra)
+    rules = tuple(f"Read({pattern})" for pattern in patterns)
     return tuple(dict.fromkeys(rules))
 
 

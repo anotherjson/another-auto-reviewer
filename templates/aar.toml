@@ -9,10 +9,11 @@ bare = false                  # true requires api_key auth
 max_turns = 12
 max_budget_usd = 2.0
 timeout_seconds = 600
-# Paths the model's Read/Grep/Glob may not touch, in Claude Code rule syntax: `//` is the
+# Extra paths the model's Read/Grep/Glob may not touch, added to the built-in list (/etc,
+# /proc, /run, /root, ~/.claude, ~/.ssh, ~/.config, ~/.aws, ~/.netrc, ~/.git-credentials,
+# ~/.npmrc, ~/.docker), which always applies. Claude Code rule syntax: `//` is the
 # filesystem root, `~/` the home directory (a single leading `/` is NOT absolute).
-deny_paths = ["//etc/**", "//proc/**", "//run/**", "//root/**", "~/.claude/**", "~/.ssh/**",
-  "~/.config/**", "~/.aws/**", "~/.netrc", "~/.git-credentials", "~/.npmrc", "~/.docker/**"]
+deny_paths = []
 
 # Repository keys. Honoured everywhere.
 severity_threshold = "low"    # critical | high | medium | low | nit

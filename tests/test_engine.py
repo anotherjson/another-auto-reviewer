@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from another_auto_reviewer.config import Config
+from another_auto_reviewer.config import DEFAULT_DENY_PATHS, Config
 from another_auto_reviewer.engine.claude_code import (
     build_command,
     build_env,
@@ -72,12 +72,16 @@ def test_build_command_has_deny_settings(tmp_path: Path):
 
 
 def test_deny_rules_dedup_and_empty_env():
-    cfg = Config(deny_paths=("//etc/**", "~/.claude/**", "//etc/**"))
-    assert deny_rules(cfg, {}) == ("Read(//etc/**)", "Read(~/.claude/**)")
+    defaults = tuple(f"Read({p})" for p in DEFAULT_DENY_PATHS)
+    assert deny_rules(Config(), {}) == defaults
+    # Operator additions extend the built-in list; repeating a default adds nothing.
+    cfg = Config(deny_paths=("//srv/**", "//etc/**"))
+    assert deny_rules(cfg, {}) == (*defaults, "Read(//srv/**)")
     assert deny_rules(cfg, {"CLAUDE_CONFIG_DIR": ""}) == deny_rules(cfg, {})
     assert deny_rules(cfg, {"CLAUDE_CONFIG_DIR": "/etc"}) == deny_rules(cfg, {})
     assert deny_rules(cfg, {"CLAUDE_CONFIG_DIR": "/opt/cc"})[-1] == "Read(//opt/cc/**)"
-    assert deny_rules(Config(deny_paths=()), {}) == ()
+    # AAR_DENY_PATHS can only add: the defaults survive any override.
+    assert set(defaults) <= set(deny_rules(Config(deny_paths=("~/.foo",)), {}))
 
 
 def test_build_env_drops_forge_secrets():

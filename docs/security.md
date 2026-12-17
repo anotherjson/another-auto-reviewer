@@ -4,12 +4,13 @@
 checkout. No edits, no network, no other shell commands. Permission prompts are denied
 (`--permission-mode dontAsk --permission-prompts none`).
 
-**What the model can read.** Read, Grep and Glob are denied the paths in `deny_paths`
-(default: `/etc`, `/proc`, `/run`, `/root`, `~/.claude`, `~/.ssh`, `~/.config`, `~/.aws`,
-`~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/.docker`), plus `CLAUDE_CONFIG_DIR` and, in
-the worker, the queue database and the mirrors of other repositories. The rules are passed
-as `--settings` deny rules on every run; operators extend them with `AAR_DENY_PATHS`
-(Claude Code syntax: `//` is the filesystem root, `~/` the home directory). Claude Code's
+**What the model can read.** Read, Grep and Glob are denied a built-in list of paths
+(`/etc`, `/proc`, `/run`, `/root`, `~/.claude`, `~/.ssh`, `~/.config`, `~/.aws`, `~/.netrc`,
+`~/.git-credentials`, `~/.npmrc`, `~/.docker`) plus `CLAUDE_CONFIG_DIR` and, in the worker,
+the queue database and the mirrors of other repositories. The built-in list always applies;
+`deny_paths` / `AAR_DENY_PATHS` can only add to it (Claude Code syntax: `//` is the
+filesystem root, `~/` the home directory). The rules are passed as `--settings` deny rules
+on every run. Claude Code's
 own refusal to read `/proc` is not relied on. Anything else the service user can read is
 reachable by a prompt-injected review, so keep `/etc/aar/env` `root:root 0600` (systemd
 reads it before dropping privileges) and give the service user `CLAUDE_CODE_OAUTH_TOKEN`

@@ -45,5 +45,6 @@ def test_deny_paths_are_operator_only():
     assert env_overrides({"AAR_DENY_PATHS": "//srv/**, ~/.foo"}) == {
         "deny_paths": ("//srv/**", "~/.foo")
     }
-    assert Config().deny_paths == DEFAULT_DENY_PATHS
+    # The field holds additions only; the built-in list is applied by the engine regardless.
+    assert Config().deny_paths == ()
     assert all(not p.startswith("/") or p.startswith("//") for p in DEFAULT_DENY_PATHS)
