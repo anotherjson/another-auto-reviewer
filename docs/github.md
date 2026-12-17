@@ -51,7 +51,7 @@ and one summary comment; later pushes update the summary and add only new findin
 | `max_turns` | `12` | Agent turn cap |
 | `severity_threshold` | `low` | Lowest severity posted |
 | `config_path` | | Path to an `aar.toml` in the repo (repository keys only; see [configuration.md](configuration.md)) |
-| `claude_version` | `2.1.351` | npm version of `@anthropic-ai/claude-code`; pinned for reproducibility, set `latest` to float |
+| `claude_version` | `latest` | npm version of `@anthropic-ai/claude-code`; pin one if a release breaks you |
 
 ## Notes
 
