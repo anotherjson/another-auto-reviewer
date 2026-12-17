@@ -1,0 +1,20 @@
+{
+  "action": "synchronized",
+  "number": 3,
+  "pull_request": {
+    "id": 10,
+    "number": 3,
+    "title": "Refactor billing",
+    "body": "Moves discount logic.",
+    "draft": false,
+    "html_url": "https://codeberg.org/acme/shop/pulls/3",
+    "base": {"ref": "main", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "repo": {"full_name": "acme/shop"}},
+    "head": {"ref": "refactor", "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "repo": {"full_name": "acme/shop"}}
+  },
+  "repository": {
+    "full_name": "acme/shop",
+    "html_url": "https://codeberg.org/acme/shop",
+    "clone_url": "https://codeberg.org/acme/shop.git"
+  },
+  "sender": {"login": "dev"}
+}

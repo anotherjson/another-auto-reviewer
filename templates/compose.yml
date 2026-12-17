@@ -1,0 +1,17 @@
+# podman-compose / docker compose: webhook receiver + worker in one container.
+services:
+  aar:
+    image: ghcr.io/anotherjson/another-auto-reviewer:latest
+    command: ["aar", "serve", "--host", "0.0.0.0", "--port", "8787"]
+    environment:
+      AAR_WEBHOOK_SECRET: ${AAR_WEBHOOK_SECRET}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+      GITEA_TOKEN: ${GITEA_TOKEN}
+      AAR_STATE_DIR: /state
+    volumes:
+      - aar-state:/state
+    ports:
+      - "127.0.0.1:8787:8787"
+    restart: unless-stopped
+volumes:
+  aar-state:

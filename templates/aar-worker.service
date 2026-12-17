@@ -1,0 +1,16 @@
+# /etc/systemd/system/aar-worker.service
+# Standalone worker for the post-receive hook mode (no webhook receiver needed).
+[Unit]
+Description=another-auto-reviewer queue worker
+After=network-online.target
+
+[Service]
+User=git
+WorkingDirectory=/var/lib/aar
+EnvironmentFile=/etc/aar/env          # CLAUDE_CODE_OAUTH_TOKEN, AAR_STATE_DIR, AAR_REVIEWS_DIR
+ExecStart=/usr/local/bin/aar work
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

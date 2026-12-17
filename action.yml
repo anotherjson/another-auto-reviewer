@@ -1,0 +1,64 @@
+name: another-auto-reviewer
+description: Advisory AI code review of a pull request using headless Claude Code.
+author: anotherjson
+branding:
+  icon: eye
+  color: purple
+
+inputs:
+  claude_code_oauth_token:
+    description: Long-lived token from `claude setup-token` (subscription auth).
+    required: false
+  anthropic_api_key:
+    description: Anthropic API key. Use instead of the OAuth token for API billing.
+    required: false
+  github_token:
+    description: Token used to post comments. Needs pull-requests write.
+    default: ${{ github.token }}
+  model:
+    description: Claude model alias or id passed to `claude --model`.
+    default: sonnet
+  max_budget_usd:
+    description: Per-run spend cap (client-side estimate).
+    default: "2.00"
+  max_turns:
+    description: Maximum agent turns per review.
+    default: "12"
+  severity_threshold:
+    description: Lowest severity to post (critical, high, medium, low, nit).
+    default: low
+  config_path:
+    description: Path to aar.toml in the repository (optional).
+    required: false
+  claude_version:
+    description: npm version of @anthropic-ai/claude-code to install.
+    default: latest
+
+runs:
+  using: composite
+  steps:
+    - name: Install uv
+      uses: astral-sh/setup-uv@v6
+      with:
+        enable-cache: true
+
+    - name: Install Claude Code
+      shell: bash
+      run: npm install --global --no-fund --no-audit "@anthropic-ai/claude-code@${{ inputs.claude_version }}"
+
+    - name: Review pull request
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude_code_oauth_token }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic_api_key }}
+        GITHUB_TOKEN: ${{ inputs.github_token }}
+        AAR_MODEL: ${{ inputs.model }}
+        AAR_MAX_BUDGET_USD: ${{ inputs.max_budget_usd }}
+        AAR_MAX_TURNS: ${{ inputs.max_turns }}
+        AAR_SEVERITY_THRESHOLD: ${{ inputs.severity_threshold }}
+        AAR_AUTH: ${{ inputs.anthropic_api_key != '' && 'api_key' || 'oauth' }}
+        AAR_CONFIG: ${{ inputs.config_path }}
+      run: |
+        uv run --no-dev --directory "${{ github.action_path }}" \
+          aar review --repo "$GITHUB_WORKSPACE" --sink github ${AAR_CONFIG:+--config "$GITHUB_WORKSPACE/$AAR_CONFIG"}

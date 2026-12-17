@@ -1,0 +1,16 @@
+# Copy to the repository root as aar.toml. Every key is optional; these are the defaults.
+model = "sonnet"              # any `claude --model` alias or id
+auth = "oauth"                # oauth | api_key | inherit
+bare = false                  # true requires api_key auth
+max_turns = 12
+max_budget_usd = 2.0
+timeout_seconds = 600
+severity_threshold = "low"    # critical | high | medium | low | nit
+min_confidence = 0.5
+max_inline_findings = 15
+max_diff_bytes = 200000
+exclude_paths = ["*.lock", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "uv.lock",
+  "Cargo.lock", "poetry.lock", "*.min.js", "*.min.css", "*.map", "*.snap", "*.svg",
+  "dist/**", "build/**", "vendor/**", "node_modules/**"]
+extra_instructions = ""       # appended to the review system prompt
+skip_markers = ["[skip review]", "[no review]", "[skip aar]"]
