@@ -1,0 +1,31 @@
+# Operator configuration: lives with the reviewer, never in a reviewed repository.
+# Point AAR_CONFIG_FILE at it (/etc/aar/aar.toml on a server, a mounted file in a
+# container) or pass the same TOML inline in AAR_CONFIG_TOML (the `config` input of the
+# GitHub action, fed from an organisation variable). Every key of aar.toml is allowed,
+# operator keys included, because whoever controls this file already controls what runs.
+#
+# Precedence: defaults < top-level keys here < matching [repos] tables, in file order
+#            < the repository's own aar.toml (repository keys only) < AAR_* variables.
+
+# Defaults for every repository.
+model = "sonnet"
+max_budget_usd = 2.0
+severity_threshold = "medium"
+extra_instructions = """
+Flag any new dependency on a network service without a timeout.
+"""
+
+# Per-repository tuning. Patterns match `owner/name` (shell globs: `*` also crosses the
+# slash). Every matching table applies, later tables override earlier ones, so put broad
+# patterns first. Bare git repositories are `local/<directory name>` unless the hook was
+# installed with --owner.
+[repos."acme/*"]
+exclude_paths = ["generated/**", "*.pb.go"]
+
+[repos."acme/billing"]
+severity_threshold = "low"
+max_budget_usd = 5.0
+extra_instructions = "Money is Decimal, never float. Every ledger write must be idempotent."
+
+[repos."acme/third-party-mirror"]
+read_repo_config = false        # ignore that repository's own aar.toml entirely

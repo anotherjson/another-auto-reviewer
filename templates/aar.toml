@@ -1,8 +1,10 @@
 # Copy to the repository root as aar.toml. Every key is optional; these are the defaults.
+# To tune repositories without committing to them, use templates/aar-operator.toml instead.
 #
-# Operator keys. In CI and on servers these are read from AAR_* environment variables
-# only; a copy in the repository is ignored there, because the commit under review
-# controls it. They apply when you run `aar review` on your own checkout.
+# Operator keys. In CI and on servers these are read from the operator config
+# (AAR_CONFIG_FILE / AAR_CONFIG_TOML) and AAR_* environment variables only; a copy in the
+# repository is ignored there, because the commit under review controls it. They apply
+# when you run `aar review` on your own checkout.
 model = "sonnet"              # any `claude --model` alias or id
 auth = "oauth"                # oauth | api_key | inherit
 bare = false                  # true requires api_key auth
@@ -14,6 +16,7 @@ timeout_seconds = 600
 # ~/.npmrc, ~/.docker), which always applies. Claude Code rule syntax: `//` is the
 # filesystem root, `~/` the home directory (a single leading `/` is NOT absolute).
 deny_paths = []
+read_repo_config = true       # false (operator config only) ignores the repository's aar.toml
 
 # Repository keys. Honoured everywhere.
 severity_threshold = "low"    # critical | high | medium | low | nit

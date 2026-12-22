@@ -18,8 +18,14 @@ aar init --hook /srv/git/project.git
 # 3. run the worker (templates/aar-worker.service for systemd)
 export CLAUDE_CODE_OAUTH_TOKEN=...     # from `claude setup-token`
 export AAR_REVIEWS_DIR=/var/lib/aar/reviews
+export AAR_CONFIG_FILE=/etc/aar/aar.toml   # optional: tuning per repository, see below
 aar work
 ```
+
+Repositories without a web UI rarely carry an `aar.toml`; tune them from the worker side
+instead. Copy `templates/aar-operator.toml` to `/etc/aar/aar.toml` and add a table per
+repository, named `local/<directory name without .git>` (or `<--owner>/<name>` if the hook
+was installed with `--owner`). See [configuration.md](configuration.md).
 
 The hook only writes a row to `$AAR_STATE_DIR/queue.sqlite` and returns, so pushes are
 never slowed down. The worker processes the queue in order; a newer push to the same

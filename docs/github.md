@@ -46,12 +46,38 @@ and one summary comment; later pushes update the summary and add only new findin
 | `claude_code_oauth_token` | | Subscription token from `claude setup-token` |
 | `anthropic_api_key` | | API key instead of the token |
 | `github_token` | `${{ github.token }}` | Posts comments; needs `pull-requests: write` |
-| `model` | `sonnet` | Any `claude --model` value |
-| `max_budget_usd` | `2.00` | Per-run cap (client-side estimate) |
-| `max_turns` | `12` | Agent turn cap |
-| `severity_threshold` | `low` | Lowest severity posted |
-| `config_path` | | Path to an `aar.toml` in the repo (repository keys only; see [configuration.md](configuration.md)) |
+| `model` | unset | Any `claude --model` value; unset, `config` or the built-in `sonnet` decides |
+| `max_budget_usd` | unset | Per-run cap (client-side estimate); built-in `2.00` |
+| `max_turns` | unset | Agent turn cap; built-in `12` |
+| `severity_threshold` | unset | Lowest severity posted; built-in `low` |
+| `config` | | Operator config as inline TOML, every key plus `[repos."owner/*"]` tables (see [configuration.md](configuration.md)) |
+| `config_path` | | Path to the repository's own `aar.toml` when it is not at the root (repository keys only) |
 | `claude_version` | `latest` | npm version of `@anthropic-ai/claude-code`; pin one if a release breaks you |
+
+## Tuning every repository from one place
+
+Put the operator config in an organisation variable (**Organization settings → Secrets
+and variables → Actions → Variables**, name `AAR_CONFIG`) and pass it from the workflow:
+
+```yaml
+      - uses: anotherjson/another-auto-reviewer@main
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          config: ${{ vars.AAR_CONFIG }}
+```
+
+```toml
+severity_threshold = "medium"
+
+[repos."acme/billing"]
+severity_threshold = "low"
+extra_instructions = "Money is Decimal, never float."
+```
+
+Editing the variable retunes every repository on its next review; no commit is needed. A
+repository's own `aar.toml` still applies on top for repository keys unless the config
+sets `read_repo_config = false` for it. Explicit action inputs (`model`, ...) win over the
+config.
 
 ## Notes
 

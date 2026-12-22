@@ -1,14 +1,60 @@
 # Configuration
 
-Precedence: defaults < `aar.toml` in the repository root < `AAR_*` environment variables
-(`AAR_MODEL`, `AAR_MAX_TURNS`, `AAR_EXCLUDE_PATHS="a/**,*.lock"`, ...).
-A full example with defaults is in [`templates/aar.toml`](../templates/aar.toml).
+Four sources, lowest precedence first:
 
-## Two kinds of setting
+1. built-in defaults;
+2. the **operator config**: a TOML file named by `AAR_CONFIG_FILE`, then inline TOML in
+   `AAR_CONFIG_TOML`; top-level keys first, then every `[repos."pattern"]` table that
+   matches the repository, in file order;
+3. the **repository's own `aar.toml`** at its root (or `--config`), repository keys only;
+4. **`AAR_*` environment variables** (`AAR_MODEL`, `AAR_MAX_TURNS`,
+   `AAR_EXCLUDE_PATHS="a/**,*.lock"`, ...). An empty variable counts as unset.
 
-**Operator settings** decide what runs and what it costs. In CI and on servers they come
-only from the environment or an explicit `--config` path, never from the `aar.toml` of
-the commit under review, because anyone who can open a PR controls that file.
+Examples with every key and its default: [`templates/aar.toml`](../templates/aar.toml)
+(repository file) and [`templates/aar-operator.toml`](../templates/aar-operator.toml)
+(operator config).
+
+## Tuning repositories without committing to them
+
+The operator config lives with the reviewer, not in any reviewed repository: a file on
+the server, a mounted file in the container, or TOML in a CI variable. It may set every
+key, operator keys included, and holds per-repository sections:
+
+```toml
+# /etc/aar/aar.toml
+severity_threshold = "medium"            # every repository
+
+[repos."acme/*"]                         # shell glob against owner/name
+exclude_paths = ["generated/**"]
+
+[repos."acme/billing"]                   # later tables override earlier ones
+severity_threshold = "low"
+extra_instructions = "Money is Decimal, never float."
+
+[repos."acme/third-party-mirror"]
+read_repo_config = false                 # ignore that repository's own aar.toml
+```
+
+Where to put it:
+
+| Setup | Operator config |
+|---|---|
+| Webhook service, bare git worker | `AAR_CONFIG_FILE=/etc/aar/aar.toml` in `/etc/aar/env`; the file must be readable by the service user (it holds no secrets) |
+| Container | Mount the file and set `AAR_CONFIG_FILE` ([`templates/compose.yml`](../templates/compose.yml)) |
+| GitHub Actions | The action's `config` input, usually `${{ vars.AAR_CONFIG }}` from an organisation variable, so one edit retunes every repository |
+| Forgejo / Gitea Actions, GitLab CI | `AAR_CONFIG_TOML` from a CI variable |
+| Terminal | `AAR_CONFIG_FILE=~/.config/aar.toml aar review`; the `[repos]` tables match the `origin` remote |
+
+The repository name matched against `[repos]` patterns is `owner/name` on a forge and
+`local/<directory name>` for a bare git repository (`aar hook post-receive --owner` changes
+the owner). Patterns are case-sensitive and `*` also matches `/`, so `*` alone is every
+repository.
+
+## Two kinds of key
+
+**Operator keys** decide what runs and what it costs. They are honoured from the operator
+config and the environment only, never from the `aar.toml` of the commit under review,
+because anyone who can open a PR controls that file.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -21,12 +67,14 @@ the commit under review, because anyone who can open a PR controls that file.
 | `timeout_seconds` | `600` | Hard timeout for the model run |
 | `allowed_tools` | read-only set | Tools the model may use |
 | `deny_paths` | `[]` | Extra paths the model's Read, Grep and Glob may not touch, added to the built-in list (`/etc`, `/proc`, `/run`, `/root`, `~/.claude`, `~/.ssh`, `~/.config`, `~/.aws`, dotfile credentials), which always applies. Claude Code rule syntax: `//` = filesystem root, `~/` = home |
+| `read_repo_config` | `true` | Whether the repository's own `aar.toml` is read at all |
 
 Server settings are environment variables only: `AAR_STATE_DIR` (queue, mirrors,
 worktrees), `AAR_REVIEWS_DIR` (markdown output of the worker), `AAR_WEBHOOK_SECRET` and
 `AAR_FORGE_URL` (both required by `aar serve`; see [security.md](security.md)).
 
-**Repository settings** tune noise and are honoured from the repository's `aar.toml`.
+**Repository keys** tune noise and are honoured from every source, the repository's
+`aar.toml` included.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -39,7 +87,9 @@ worktrees), `AAR_REVIEWS_DIR` (markdown output of the worker), `AAR_WEBHOOK_SECR
 | `skip_markers` | `[skip review]` ... | In the PR title or body, skips the run |
 
 Only `aar review` with the `markdown` or `rdjsonl` sink, a developer reviewing their
-own checkout, trusts the file fully. A forge sink is CI behaviour even from a terminal.
+own checkout, trusts the repository file fully. A forge sink is CI behaviour even from a
+terminal. A key that is not in these tables, in any source, is a configuration error, so
+typos do not silently fall back to defaults.
 
 ## Deduplication
 

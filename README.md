@@ -54,11 +54,18 @@ say where it goes. Do not set both.
 
 ## Tune it
 
-Drop [`templates/aar.toml`](templates/aar.toml) in the repository root to set severity
-and confidence thresholds, path excludes and extra review instructions. Model, budget and
-tool choices are operator settings and come from the environment: see
-[docs/configuration.md](docs/configuration.md). Security notes are in
-[docs/security.md](docs/security.md).
+Two places, pick either or both:
+
+- **In the repository**: drop [`templates/aar.toml`](templates/aar.toml) at its root to set
+  severity and confidence thresholds, path excludes and extra review instructions.
+- **With the reviewer, without touching any repository**: an operator config
+  ([`templates/aar-operator.toml`](templates/aar-operator.toml)) named by
+  `AAR_CONFIG_FILE`, or passed inline through `AAR_CONFIG_TOML` or the action's `config`
+  input. It may set everything, model, budget and tools included, and has
+  `[repos."owner/*"]` sections for per-repository tuning.
+
+Details and precedence in [docs/configuration.md](docs/configuration.md). Security notes
+are in [docs/security.md](docs/security.md).
 
 ## Develop
 

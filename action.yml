@@ -16,19 +16,29 @@ inputs:
     description: Token used to post comments. Needs pull-requests write.
     default: ${{ github.token }}
   model:
-    description: Claude model alias or id passed to `claude --model`.
-    default: sonnet
+    description: >-
+      Claude model alias or id passed to `claude --model`. Unset, the `config` input or
+      the built-in default (sonnet) decides.
+    required: false
   max_budget_usd:
-    description: Per-run spend cap (client-side estimate).
-    default: "2.00"
+    description: Per-run spend cap (client-side estimate). Unset, `config` or 2.00.
+    required: false
   max_turns:
-    description: Maximum agent turns per review.
-    default: "12"
+    description: Maximum agent turns per review. Unset, `config` or 12.
+    required: false
   severity_threshold:
-    description: Lowest severity to post (critical, high, medium, low, nit).
-    default: low
+    description: Lowest severity to post (critical, high, medium, low, nit). Unset, `config` or low.
+    required: false
+  config:
+    description: >-
+      Operator configuration as inline TOML: every key of aar.toml, plus [repos."owner/*"]
+      tables. Lives in the workflow or in an organisation variable, never in the reviewed
+      commit, so it may set model, budget and tools. See docs/configuration.md.
+    required: false
   config_path:
-    description: Path to aar.toml in the repository (optional).
+    description: >-
+      Path of the repository's own aar.toml when it is not at the root. Repository keys
+      only: the commit under review controls this file.
     required: false
   claude_version:
     description: >-
@@ -60,7 +70,8 @@ runs:
         AAR_MAX_TURNS: ${{ inputs.max_turns }}
         AAR_SEVERITY_THRESHOLD: ${{ inputs.severity_threshold }}
         AAR_AUTH: ${{ inputs.anthropic_api_key != '' && 'api_key' || 'oauth' }}
-        AAR_CONFIG: ${{ inputs.config_path }}
+        AAR_CONFIG_TOML: ${{ inputs.config }}
+        REPO_CONFIG_PATH: ${{ inputs.config_path }}
       run: |
         uv run --no-dev --directory "${{ github.action_path }}" \
-          aar review --repo "$GITHUB_WORKSPACE" --sink github ${AAR_CONFIG:+--config "$GITHUB_WORKSPACE/$AAR_CONFIG"}
+          aar review --repo "$GITHUB_WORKSPACE" --sink github ${REPO_CONFIG_PATH:+--config "$GITHUB_WORKSPACE/$REPO_CONFIG_PATH"}

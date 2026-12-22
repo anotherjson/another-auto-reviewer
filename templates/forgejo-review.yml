@@ -21,4 +21,5 @@ jobs:
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AAR_CONFIG_TOML: ${{ vars.AAR_CONFIG }}   # operator settings from a variable; empty is fine
         run: aar review --sink auto

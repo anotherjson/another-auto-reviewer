@@ -18,8 +18,14 @@ rather than a `claude login`, which would leave a credentials file in its home.
 
 **What the repository cannot do.** The reviewed commit's `.claude/settings.json` hooks
 and `.mcp.json` servers are not loaded (`--setting-sources user --strict-mcp-config`).
-Its `aar.toml` cannot change the binary, tools, model, budget or auth mode
+Its `aar.toml` cannot change the binary, tools, model, budget or auth mode, and the
+operator config can refuse it altogether with `read_repo_config = false`
 ([configuration.md](configuration.md)). Its `CLAUDE.md` is read, as project context.
+
+**Operator config.** `AAR_CONFIG_FILE` and `AAR_CONFIG_TOML` are trusted as much as the
+environment they come from: whoever can edit them already controls the credentials next
+to them. The file holds no secrets, so it may be readable by the service user; the model
+cannot read it under `/etc` (denied) and must not be given it elsewhere.
 
 **Untrusted input.** The diff, file contents, commit messages and PR description are
 labelled untrusted in the system prompt. Posted bodies are stripped of images and raw

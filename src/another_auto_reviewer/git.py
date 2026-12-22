@@ -10,6 +10,7 @@ import tempfile
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlparse
 
 from .diffmap import parse_unified_diff
 from .model import ChangeSet
@@ -90,6 +91,28 @@ def default_branch(repo_dir: Path) -> str:
             (b for b in ("main", "master") if _ref_exists(repo_dir, b)),
             "HEAD~1",
         )
+
+
+def name_from_url(url: str) -> str:
+    """Pure: the `owner/name` of a clone URL, for matching the operator's `[repos]`
+    tables. Understands https://host/owner/name.git, ssh://git@host:22/owner/name and
+    git@host:owner/name.git; anything with fewer than two path parts gives ''."""
+    url = url.strip()
+    if not url:
+        return ""
+    path = urlparse(url).path if "://" in url else url.rsplit(":", 1)[-1]
+    parts = [p for p in path.strip("/").split("/") if p]
+    if len(parts) < 2:
+        return ""
+    return f"{parts[-2]}/{parts[-1].removesuffix('.git')}"
+
+
+def origin_name(repo_dir: Path) -> str:
+    """Best effort `owner/name` from the origin remote; '' when there is none."""
+    try:
+        return name_from_url(run_git(repo_dir, "remote", "get-url", "origin"))
+    except GitError:
+        return ""
 
 
 def _ref_exists(repo_dir: Path, ref: str) -> bool:
