@@ -94,8 +94,7 @@ def run_job(
     mirror, worktree = _checkout(job, settings)
     try:
         # The head commit is untrusted: its aar.toml may tune thresholds and excludes
-        # but never what gets executed or how much it may cost. The operator's config
-        # (AAR_CONFIG_FILE / AAR_CONFIG_TOML) may hold a [repos] table for this repository.
+        # but never what gets executed or how much it may cost.
         config: Config = load_config(worktree, settings.env, trust_file=False, repo=job.full_name)
         # Claude Code rule syntax, `//` = filesystem root: the queue holds other repos'
         # PR text and repos/ holds their mirrors, so the engine may not read either.

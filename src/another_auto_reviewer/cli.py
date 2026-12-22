@@ -146,7 +146,6 @@ def _report(review, published) -> None:
 
 
 def review_local(args: argparse.Namespace, repo: Path, env: Mapping[str, str]) -> int:
-    # A developer's own checkout may set anything, including operator-only keys.
     config = load_config(repo, env, args.config, trust_file=True, repo=origin_name(repo))
     base = args.base or default_branch(repo)
     review, published = review_and_publish(
@@ -175,8 +174,6 @@ def review_forge(args: argparse.Namespace, repo: Path, env: Mapping[str, str]) -
     if pr.draft:
         _log("pull request is a draft; skipping")
         return EXIT_OK
-    # The PR under review may not pick the binary, tools, model or budget: its aar.toml
-    # contributes repository keys only. Operator settings come from the environment.
     config: Config = load_config(repo, env, args.config, trust_file=False, repo=pr.full_name)
     if forge == "github":
         merge_base = gha.merge_base_via_api(pr, token)

@@ -38,9 +38,8 @@ def deny_rules(config: Config, env: Mapping[str, str]) -> tuple[str, ...]:
 
     One `Read(<pattern>)` per entry of DEFAULT_DENY_PATHS, which is always applied, then
     config.deny_paths (operator additions), then the directory named by CLAUDE_CONFIG_DIR
-    when set (it holds the OAuth credentials and may live outside `~`), then the operator
-    config file named by AAR_CONFIG_FILE when set (it holds every repository's review
-    instructions; a relative value is taken against the current directory).
+    when set (it holds the OAuth credentials and may live outside `~`), then the file
+    named by AAR_CONFIG_FILE when set.
     Only Read rules: Claude Code applies them to Grep and Glob as well, whereas
     `Grep(...)` / `Glob(...)` deny rules have no effect. Order is kept, duplicates dropped.
     """

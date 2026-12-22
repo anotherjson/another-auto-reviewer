@@ -9,10 +9,8 @@ services:
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
       GITEA_TOKEN: ${GITEA_TOKEN}
       AAR_STATE_DIR: /state
-      # Optional operator config with per-repository [repos] tables: copy
-      # templates/aar-operator.toml to ./aar.toml first, then uncomment this line AND the
-      # volume below together (a mount whose source is missing becomes an empty directory
-      # and fails every review).
+      # Operator config: copy templates/aar-operator.toml to ./aar.toml, then uncomment
+      # this line and the volume below together.
       # AAR_CONFIG_FILE: /etc/aar/aar.toml
     volumes:
       - aar-state:/state

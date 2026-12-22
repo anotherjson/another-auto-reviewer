@@ -94,9 +94,7 @@ def default_branch(repo_dir: Path) -> str:
 
 
 def name_from_url(url: str) -> str:
-    """Pure: the `owner/name` of a clone URL, for matching the operator's `[repos]`
-    tables. Understands https://host/owner/name.git, ssh://git@host:22/owner/name and
-    git@host:owner/name.git; anything with fewer than two path parts gives ''."""
+    """Pure: `owner/name` from an https, ssh or scp-like clone URL; '' when it has none."""
     url = url.strip()
     if not url:
         return ""
@@ -108,7 +106,7 @@ def name_from_url(url: str) -> str:
 
 
 def origin_name(repo_dir: Path) -> str:
-    """Best effort `owner/name` from the origin remote; '' when there is none."""
+    """`owner/name` of the origin remote; '' when there is none."""
     try:
         return name_from_url(run_git(repo_dir, "remote", "get-url", "origin"))
     except GitError:

@@ -56,9 +56,6 @@ def test_deny_paths_are_operator_only():
     assert all(not p.startswith("/") or p.startswith("//") for p in DEFAULT_DENY_PATHS)
 
 
-# --- operator config: a trusted file outside the repository, with per-repository tables
-
-
 OPERATOR_TOML = """
 model = "opus"
 severity_threshold = "medium"
@@ -78,14 +75,11 @@ def test_operator_file_applies_matching_repo_tables(tmp_path: Path):
     op = tmp_path / "operator.toml"
     op.write_text(OPERATOR_TOML)
     env = {"AAR_CONFIG_FILE": str(op)}
-    # No repository name: only the top-level keys apply.
     assert load_config(tmp_path, env) == Config(
         model="opus", severity_threshold="medium", extra_instructions="Org rule."
     )
-    # A wildcard table applies to every repository of the owner.
     assert load_config(tmp_path, env, repo="acme/web").exclude_paths == ("generated/**",)
     assert load_config(tmp_path, env, repo="other/web").exclude_paths == Config().exclude_paths
-    # The more specific table, written below, wins; operator-only keys are honoured.
     billing = load_config(tmp_path, env, repo="acme/billing")
     assert billing.severity_threshold == "low" and billing.max_budget_usd == 5.0
     assert billing.extra_instructions == "Money is Decimal."
@@ -104,24 +98,21 @@ def test_operator_precedence_file_then_inline_then_repo_file_then_env(tmp_path: 
         "AAR_SEVERITY_THRESHOLD": "critical",
     }
     cfg = load_config(tmp_path, env, repo="acme/web")
-    assert cfg.model == "opus"  # operator file; the repo file may not set it
-    assert cfg.min_confidence == 0.1  # the repo file still tunes repository keys
-    assert cfg.max_turns == 4  # inline [repos] table beats inline top level
-    assert cfg.severity_threshold == "critical"  # environment on top
+    assert cfg.model == "opus"
+    assert cfg.min_confidence == 0.1
+    assert cfg.max_turns == 4
+    assert cfg.severity_threshold == "critical"
 
 
 def test_read_repo_config_false_ignores_the_repository_file(tmp_path: Path):
     (tmp_path / "aar.toml").write_text('severity_threshold = "nit"\nexclude_paths = []\n')
     env = {"AAR_CONFIG_TOML": "read_repo_config = false"}
     assert load_config(tmp_path, env) == Config(read_repo_config=False)
-    # A per-repository table can switch it off for one repository only.
     env = {"AAR_CONFIG_TOML": '[repos."acme/locked"]\nread_repo_config = false'}
     assert load_config(tmp_path, env, repo="acme/locked").severity_threshold == "low"
     assert load_config(tmp_path, env, repo="acme/open").severity_threshold == "nit"
-    # The repository cannot flip it itself: it is operator-only.
     (tmp_path / "aar.toml").write_text("read_repo_config = false\n")
     assert load_config(tmp_path, {}).read_repo_config is True
-    # As every operator key, the environment can set it too.
     assert load_config(tmp_path, {"AAR_READ_REPO_CONFIG": "false"}) == Config(
         read_repo_config=False
     )

@@ -1,12 +1,4 @@
-"""Configuration, merged from four sources (lowest precedence first):
-
-1. built-in defaults;
-2. the operator config: a TOML file named by AAR_CONFIG_FILE and/or inline TOML in
-   AAR_CONFIG_TOML, both outside the repository, with optional `[repos."owner/name"]`
-   tables for per-repository tuning;
-3. the repository's own aar.toml (repository keys only, unless the file is trusted);
-4. AAR_* environment variables.
-"""
+"""Configuration: defaults < operator config < repository aar.toml < AAR_* environment."""
 
 from __future__ import annotations
 
@@ -98,7 +90,7 @@ class Config(Frozen):
     deny_paths: tuple[str, ...] = ()  # added to DEFAULT_DENY_PATHS, never replacing it
     extra_instructions: str = ""
     skip_markers: tuple[str, ...] = ("[skip review]", "[no review]", "[skip aar]")
-    read_repo_config: bool = True  # honour the reviewed repository's own aar.toml at all
+    read_repo_config: bool = True
 
 
 def _coerce(field: str, raw: str) -> Any:
@@ -123,9 +115,7 @@ def _coerce_env(field: str, raw: str) -> Any:
 
 
 def env_overrides(env: Mapping[str, str]) -> dict[str, Any]:
-    """Pure: AAR_MAX_TURNS=5 -> {'max_turns': 5}. Unknown keys are ignored, and so is an
-    empty value, so a CI input left blank falls through to the config files. A value that
-    does not parse raises ConfigError."""
+    """Pure: AAR_MAX_TURNS=5 -> {'max_turns': 5}. Unknown keys and empty values are ignored."""
     pairs = (
         (key[len(ENV_PREFIX) :].lower(), value)
         for key, value in env.items()
@@ -171,16 +161,12 @@ def untrusted_file_values(values: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def repo_matches(repo: str, pattern: str) -> bool:
-    """Pure: `acme/*`, `*/infra-*`, `acme/billing` against an `owner/name`. Case-sensitive;
-    `*` also crosses the slash, so `*` alone matches every repository."""
+    """Pure: shell-glob `pattern` against an `owner/name`; `*` also crosses the slash."""
     return bool(repo) and fnmatchcase(repo, pattern)
 
 
 def resolve_operator(documents: Sequence[Mapping[str, Any]], repo: str) -> dict[str, Any]:
-    """Pure: flatten operator TOML documents for one repository. Top-level keys of every
-    document first (in order), then every `[repos."pattern"]` table whose pattern matches
-    `repo`, in document order then file order, so a more specific table wins when it is
-    written below a broader one."""
+    """Pure: top-level keys of every document, then every matching `[repos]` table, in order."""
     merged: dict[str, Any] = {}
     for doc in documents:
         merged.update({k: v for k, v in doc.items() if k != REPOS_TABLE})
@@ -204,8 +190,7 @@ def _parse_source(label: str, text: str) -> dict[str, Any]:
 
 
 def operator_documents(env: Mapping[str, str]) -> tuple[dict[str, Any], ...]:
-    """The operator's TOML documents: the file named by AAR_CONFIG_FILE, then the inline
-    AAR_CONFIG_TOML. Both are trusted: they never live in the commit under review."""
+    """The file named by AAR_CONFIG_FILE, then the inline AAR_CONFIG_TOML."""
     docs = []
     path = env.get(OPERATOR_FILE_VAR, "").strip()
     if path:
@@ -232,13 +217,9 @@ def load_config(
     trust_file: bool = False,
     repo: str = "",
 ) -> Config:
-    """Merge defaults < operator config < repository aar.toml < environment.
-
-    `repo` is the `owner/name` the operator's `[repos]` tables are matched against; empty
-    means no table applies. `trust_file` says whether the repository file (explicit or
-    found in the checkout) may set operator-only keys. It is True only when a developer
-    reviews their own checkout; in CI the file lives in the commit under review, whoever
-    supplied its path, so its operator-only keys are ignored. Raises ConfigError."""
+    """`trust_file` is True only for a developer's own checkout: in CI the repository file,
+    whoever supplied its path, lives in the commit under review, so its operator-only
+    keys are dropped. Raises ConfigError."""
     operator = resolve_operator(operator_documents(env), repo)
     overrides = env_overrides(env)
     path = explicit_path or find_config_file(repo_dir)
@@ -247,7 +228,6 @@ def load_config(
             found = _parse_source(str(path), path.read_text())
         except OSError as exc:
             raise ConfigError(f"{path}: {exc}") from exc
-        # The repository file configures one repository: it has no [repos] sections.
         found.pop(REPOS_TABLE, None)
         file_values = found if trust_file else untrusted_file_values(found)
     else:
