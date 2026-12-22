@@ -9,12 +9,9 @@ services:
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
       GITEA_TOKEN: ${GITEA_TOKEN}
       AAR_STATE_DIR: /state
-      # Operator config: copy templates/aar-operator.toml to ./aar.toml, then uncomment
-      # this line and the volume below together.
-      # AAR_CONFIG_FILE: /etc/aar/aar.toml
     volumes:
       - aar-state:/state
-      # - ./aar.toml:/etc/aar/aar.toml:ro
+      # - ./aar.toml:/etc/aar/aar.toml:ro     # operator config, see templates/aar-operator.toml
     ports:
       - "127.0.0.1:8787:8787"
     restart: unless-stopped

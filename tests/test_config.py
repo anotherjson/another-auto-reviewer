@@ -3,12 +3,14 @@ from pathlib import Path
 
 import pytest
 
+from another_auto_reviewer import config
 from another_auto_reviewer.config import (
     DEFAULT_DENY_PATHS,
     Config,
     ConfigError,
     env_overrides,
     load_config,
+    operator_file,
     repo_matches,
     untrusted_file_values,
 )
@@ -71,10 +73,14 @@ max_budget_usd = 5.0
 """
 
 
+def operator(tmp_path: Path, text: str) -> dict[str, str]:
+    path = tmp_path / "operator.toml"
+    path.write_text(text)
+    return {"AAR_CONFIG_FILE": str(path)}
+
+
 def test_operator_file_applies_matching_repo_tables(tmp_path: Path):
-    op = tmp_path / "operator.toml"
-    op.write_text(OPERATOR_TOML)
-    env = {"AAR_CONFIG_FILE": str(op)}
+    env = operator(tmp_path, OPERATOR_TOML)
     assert load_config(tmp_path, env) == Config(
         model="opus", severity_threshold="medium", extra_instructions="Org rule."
     )
@@ -86,29 +92,39 @@ def test_operator_file_applies_matching_repo_tables(tmp_path: Path):
     assert billing.exclude_paths == ("generated/**",) and billing.model == "opus"
 
 
-def test_operator_precedence_file_then_inline_then_repo_file_then_env(tmp_path: Path):
-    op = tmp_path / "operator.toml"
-    op.write_text('model = "opus"\nseverity_threshold = "high"\nmin_confidence = 0.9\n')
+def test_precedence_operator_then_repo_file_then_env(tmp_path: Path):
+    env = operator(
+        tmp_path,
+        'model = "opus"\nseverity_threshold = "high"\nmin_confidence = 0.9\nmax_turns = 3\n'
+        '[repos."acme/web"]\nmax_turns = 4\n',
+    )
     (tmp_path / "aar.toml").write_text(
         'severity_threshold = "nit"\nmodel = "haiku"\nmin_confidence = 0.1\n'
     )
-    env = {
-        "AAR_CONFIG_FILE": str(op),
-        "AAR_CONFIG_TOML": 'min_confidence = 0.7\nmax_turns = 3\n[repos."acme/web"]\nmax_turns = 4',
-        "AAR_SEVERITY_THRESHOLD": "critical",
-    }
-    cfg = load_config(tmp_path, env, repo="acme/web")
+    cfg = load_config(tmp_path, {**env, "AAR_SEVERITY_THRESHOLD": "critical"}, repo="acme/web")
     assert cfg.model == "opus"
     assert cfg.min_confidence == 0.1
     assert cfg.max_turns == 4
     assert cfg.severity_threshold == "critical"
 
 
+def test_default_operator_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    default = tmp_path / "etc" / "aar.toml"
+    monkeypatch.setattr(config, "DEFAULT_OPERATOR_FILE", default)
+    assert operator_file({}) == default
+    assert load_config(tmp_path, {}) == Config()
+    default.parent.mkdir()
+    default.write_text('severity_threshold = "high"\n')
+    assert load_config(tmp_path, {}).severity_threshold == "high"
+    assert operator_file({"AAR_CONFIG_FILE": "~/op.toml"}) == Path("~/op.toml").expanduser()
+
+
 def test_read_repo_config_false_ignores_the_repository_file(tmp_path: Path):
     (tmp_path / "aar.toml").write_text('severity_threshold = "nit"\nexclude_paths = []\n')
-    env = {"AAR_CONFIG_TOML": "read_repo_config = false"}
-    assert load_config(tmp_path, env) == Config(read_repo_config=False)
-    env = {"AAR_CONFIG_TOML": '[repos."acme/locked"]\nread_repo_config = false'}
+    assert load_config(tmp_path, operator(tmp_path, "read_repo_config = false")) == Config(
+        read_repo_config=False
+    )
+    env = operator(tmp_path, '[repos."acme/locked"]\nread_repo_config = false')
     assert load_config(tmp_path, env, repo="acme/locked").severity_threshold == "low"
     assert load_config(tmp_path, env, repo="acme/open").severity_threshold == "nit"
     (tmp_path / "aar.toml").write_text("read_repo_config = false\n")
@@ -130,18 +146,14 @@ def test_empty_environment_values_are_unset():
 
 
 def test_config_errors_name_the_source(tmp_path: Path):
-    op = tmp_path / "operator.toml"
-    op.write_text("model = \n")
     with pytest.raises(ConfigError, match=r"operator\.toml"):
-        load_config(tmp_path, {"AAR_CONFIG_FILE": str(op)})
+        load_config(tmp_path, operator(tmp_path, "model = \n"))
     with pytest.raises(ConfigError, match="AAR_CONFIG_FILE"):
         load_config(tmp_path, {"AAR_CONFIG_FILE": str(tmp_path / "missing.toml")})
-    with pytest.raises(ConfigError, match="AAR_CONFIG_TOML"):
-        load_config(tmp_path, {"AAR_CONFIG_TOML": "not toml ="})
     with pytest.raises(ConfigError, match="typo"):
-        load_config(tmp_path, {"AAR_CONFIG_TOML": "typo = 1"})
+        load_config(tmp_path, operator(tmp_path, "typo = 1"))
     with pytest.raises(ConfigError, match="must be a table"):
-        load_config(tmp_path, {"AAR_CONFIG_TOML": "repos = 1"})
+        load_config(tmp_path, operator(tmp_path, "repos = 1"))
     (tmp_path / "aar.toml").write_text("severity_threshold = 3\n")
     with pytest.raises(ConfigError):
         load_config(tmp_path, {})

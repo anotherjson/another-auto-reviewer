@@ -22,10 +22,9 @@ Its `aar.toml` cannot change the binary, tools, model, budget or auth mode, and 
 operator config can refuse it altogether with `read_repo_config = false`
 ([configuration.md](configuration.md)). Its `CLAUDE.md` is read, as project context.
 
-**Operator config.** `AAR_CONFIG_FILE` and `AAR_CONFIG_TOML` are trusted as much as the
-environment they come from: whoever can edit them already controls the credentials next
-to them. The file named by `AAR_CONFIG_FILE` is added to the Read deny rules wherever it
-lives, but deny rules do not govern Bash, and the allowed `git diff` can print any file
+**Operator file.** `/etc/aar/aar.toml`, or the file named by `AAR_CONFIG_FILE`, is trusted
+as much as the environment it comes from: whoever can edit it already controls the
+credentials next to it. It is added to the Read deny rules wherever it lives, but deny rules do not govern Bash, and the allowed `git diff` can print any file
 the service user can read (`git diff --no-index <file> /dev/null`). So the operator
 config may be readable by the service user, and it must hold nothing secret: a
 prompt-injected review could quote it.

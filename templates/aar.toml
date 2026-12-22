@@ -1,7 +1,7 @@
 # Copy to the repository root as aar.toml. Every key is optional; these are the defaults.
 # To tune repositories without committing to them, see templates/aar-operator.toml.
 #
-# Operator keys. In CI and on servers these come from the operator config and AAR_*
+# Operator keys. In CI and on servers these come from the operator file and AAR_*
 # variables only; a copy in the repository is ignored there, because the commit under
 # review controls it. They apply when you run `aar review` on your own checkout.
 model = "sonnet"              # any `claude --model` alias or id

@@ -1,9 +1,9 @@
-"""Configuration: defaults < operator config < repository aar.toml < AAR_* environment."""
+"""Configuration: defaults < operator file < repository aar.toml < AAR_* environment."""
 
 from __future__ import annotations
 
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Literal
@@ -15,7 +15,7 @@ from .model import Frozen, Severity
 CONFIG_FILENAMES = ("aar.toml", ".aar.toml")
 ENV_PREFIX = "AAR_"
 OPERATOR_FILE_VAR = "AAR_CONFIG_FILE"
-OPERATOR_TOML_VAR = "AAR_CONFIG_TOML"
+DEFAULT_OPERATOR_FILE = Path("/etc/aar/aar.toml")
 REPOS_TABLE = "repos"
 
 DEFAULT_EXCLUDES = (
@@ -165,20 +165,17 @@ def repo_matches(repo: str, pattern: str) -> bool:
     return bool(repo) and fnmatchcase(repo, pattern)
 
 
-def resolve_operator(documents: Sequence[Mapping[str, Any]], repo: str) -> dict[str, Any]:
-    """Pure: top-level keys of every document, then every matching `[repos]` table, in order."""
-    merged: dict[str, Any] = {}
-    for doc in documents:
-        merged.update({k: v for k, v in doc.items() if k != REPOS_TABLE})
-    for doc in documents:
-        tables = doc.get(REPOS_TABLE, {})
-        if not isinstance(tables, Mapping):
-            raise ConfigError(f"[{REPOS_TABLE}] must be a table of tables")
-        for pattern, table in tables.items():
-            if not isinstance(table, Mapping):
-                raise ConfigError(f'[{REPOS_TABLE}."{pattern}"] must be a table')
-            if repo_matches(repo, pattern):
-                merged.update(_tuples(table))
+def resolve_operator(document: Mapping[str, Any], repo: str) -> dict[str, Any]:
+    """Pure: the top-level keys, then every `[repos]` table matching `repo`, in file order."""
+    merged = {k: v for k, v in document.items() if k != REPOS_TABLE}
+    tables = document.get(REPOS_TABLE, {})
+    if not isinstance(tables, Mapping):
+        raise ConfigError(f"[{REPOS_TABLE}] must be a table of tables")
+    for pattern, table in tables.items():
+        if not isinstance(table, Mapping):
+            raise ConfigError(f'[{REPOS_TABLE}."{pattern}"] must be a table')
+        if repo_matches(repo, pattern):
+            merged.update(_tuples(table))
     return merged
 
 
@@ -189,20 +186,21 @@ def _parse_source(label: str, text: str) -> dict[str, Any]:
         raise ConfigError(f"{label}: {exc}") from exc
 
 
-def operator_documents(env: Mapping[str, str]) -> tuple[dict[str, Any], ...]:
-    """The file named by AAR_CONFIG_FILE, then the inline AAR_CONFIG_TOML."""
-    docs = []
-    path = env.get(OPERATOR_FILE_VAR, "").strip()
-    if path:
-        try:
-            text = Path(path).read_text()
-        except OSError as exc:
-            raise ConfigError(f"{OPERATOR_FILE_VAR}={path}: {exc}") from exc
-        docs.append(_parse_source(path, text))
-    inline = env.get(OPERATOR_TOML_VAR, "").strip()
-    if inline:
-        docs.append(_parse_source(OPERATOR_TOML_VAR, inline))
-    return tuple(docs)
+def operator_file(env: Mapping[str, str]) -> Path:
+    """Pure: the path named by AAR_CONFIG_FILE, else the default."""
+    named = env.get(OPERATOR_FILE_VAR, "").strip()
+    return Path(named).expanduser() if named else DEFAULT_OPERATOR_FILE
+
+
+def operator_document(env: Mapping[str, str]) -> dict[str, Any]:
+    """The operator file's contents. A named file must exist; the default may be absent."""
+    path = operator_file(env)
+    if path == DEFAULT_OPERATOR_FILE and not path.is_file():
+        return {}
+    try:
+        return _parse_source(str(path), path.read_text())
+    except OSError as exc:
+        raise ConfigError(f"{OPERATOR_FILE_VAR}={path}: {exc}") from exc
 
 
 def find_config_file(repo_dir: Path) -> Path | None:
@@ -220,7 +218,7 @@ def load_config(
     """`trust_file` is True only for a developer's own checkout: in CI the repository file,
     whoever supplied its path, lives in the commit under review, so its operator-only
     keys are dropped. Raises ConfigError."""
-    operator = resolve_operator(operator_documents(env), repo)
+    operator = resolve_operator(operator_document(env), repo)
     overrides = env_overrides(env)
     path = explicit_path or find_config_file(repo_dir)
     if path and {**operator, **overrides}.get("read_repo_config", True):

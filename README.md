@@ -58,11 +58,11 @@ Two places, pick either or both:
 
 - **In the repository**: drop [`templates/aar.toml`](templates/aar.toml) at its root to set
   severity and confidence thresholds, path excludes and extra review instructions.
-- **With the reviewer, without touching any repository**: an operator config
-  ([`templates/aar-operator.toml`](templates/aar-operator.toml)) named by
-  `AAR_CONFIG_FILE`, or passed inline through `AAR_CONFIG_TOML` or the action's `config`
-  input. It may set everything, model, budget and tools included, and has
-  `[repos."owner/*"]` sections for per-repository tuning.
+- **With the reviewer, without touching any repository**: an operator file
+  ([`templates/aar-operator.toml`](templates/aar-operator.toml)) at `/etc/aar/aar.toml`,
+  or wherever `AAR_CONFIG_FILE` points, or the GitHub action's `config` input. It may set
+  everything, model, budget and tools included, and has `[repos."owner/*"]` sections for
+  per-repository tuning.
 
 Details and precedence in [docs/configuration.md](docs/configuration.md). Security notes
 are in [docs/security.md](docs/security.md).

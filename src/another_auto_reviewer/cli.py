@@ -60,8 +60,7 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument(
         "--config",
         type=Path,
-        help="path to the repository's aar.toml when it is not at the root; the operator "
-        "config comes from AAR_CONFIG_FILE / AAR_CONFIG_TOML",
+        help="path to the repository's aar.toml when it is not at the root",
     )
     r.add_argument("--context", default="", help="PR title/description, treated as untrusted")
     r.add_argument("--strict", action="store_true", help="exit 1 if the engine failed")

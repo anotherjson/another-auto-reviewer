@@ -3,22 +3,21 @@
 Four sources, lowest precedence first:
 
 1. built-in defaults;
-2. the **operator config**: a TOML file named by `AAR_CONFIG_FILE`, then inline TOML in
-   `AAR_CONFIG_TOML`; top-level keys first, then every `[repos."pattern"]` table that
-   matches the repository, in file order;
+2. the **operator file**: `/etc/aar/aar.toml`, or the path in `AAR_CONFIG_FILE`;
+   top-level keys first, then every `[repos."pattern"]` table that matches the
+   repository, in file order;
 3. the **repository's own `aar.toml`** at its root (or `--config`), repository keys only;
 4. **`AAR_*` environment variables** (`AAR_MODEL`, `AAR_MAX_TURNS`,
    `AAR_EXCLUDE_PATHS="a/**,*.lock"`, ...). An empty variable counts as unset.
 
 Examples with every key and its default: [`templates/aar.toml`](../templates/aar.toml)
 (repository file) and [`templates/aar-operator.toml`](../templates/aar-operator.toml)
-(operator config).
+(operator file).
 
 ## Tuning repositories without committing to them
 
-The operator config lives with the reviewer, not in any reviewed repository: a file on
-the server, a mounted file in the container, or TOML in a CI variable. It may set every
-key, operator keys included, and holds per-repository sections:
+The operator file lives with the reviewer, not in any reviewed repository. It may set
+every key, operator keys included, and holds per-repository sections:
 
 ```toml
 # /etc/aar/aar.toml
@@ -35,15 +34,18 @@ extra_instructions = "Money is Decimal, never float."
 read_repo_config = false                 # ignore that repository's own aar.toml
 ```
 
-Where to put it:
+The file is read on every run, so edits apply to the next review. How it gets there:
 
-| Setup | Operator config |
+| Setup | Operator file |
 |---|---|
-| Webhook service, bare git worker | `AAR_CONFIG_FILE=/etc/aar/aar.toml` in `/etc/aar/env`; the file must be readable by the service user (it holds no secrets) |
-| Container | Mount the file and set `AAR_CONFIG_FILE` ([`templates/compose.yml`](../templates/compose.yml)) |
-| GitHub Actions | The action's `config` input, usually `${{ vars.AAR_CONFIG }}` from an organisation variable, so one edit retunes every repository |
-| Forgejo / Gitea Actions, GitLab CI | `AAR_CONFIG_TOML` from a CI variable |
+| Webhook service, bare git worker | `/etc/aar/aar.toml`, readable by the service user (it holds no secrets); nothing to configure |
+| Container | Mount it at `/etc/aar/aar.toml` ([`templates/compose.yml`](../templates/compose.yml)) |
+| GitHub Actions | The action's `config` input, usually `${{ vars.AAR_CONFIG }}` from an organisation variable; the action writes it to a file for the run |
+| GitLab CI | A CI/CD variable named `AAR_CONFIG_FILE` of type **File**: GitLab writes the value to a file and puts its path in the variable |
+| Forgejo / Gitea Actions | Write a variable to a file in the step: `printf '%s' "$AAR_CONFIG" > aar-operator.toml` and `AAR_CONFIG_FILE=aar-operator.toml` |
 | Terminal | `AAR_CONFIG_FILE=~/.config/aar.toml aar review`; the `[repos]` tables match the `origin` remote |
+
+A path in `AAR_CONFIG_FILE` must exist; the default may be absent.
 
 The repository name matched against `[repos]` patterns is `owner/name` on a forge and
 `local/<directory name>` for a bare git repository (`aar hook post-receive --owner` changes

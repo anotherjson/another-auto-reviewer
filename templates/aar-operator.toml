@@ -1,6 +1,6 @@
-# Operator config: lives with the reviewer, never in a reviewed repository. Point
-# AAR_CONFIG_FILE at it, or pass the same TOML in AAR_CONFIG_TOML. Every key of aar.toml
-# is allowed. Precedence and matching rules: docs/configuration.md.
+# Operator config: lives with the reviewer, never in a reviewed repository. Read from
+# /etc/aar/aar.toml, or from the path in AAR_CONFIG_FILE. Every key of aar.toml is
+# allowed. Precedence and matching rules: docs/configuration.md.
 
 model = "sonnet"
 max_budget_usd = 2.0

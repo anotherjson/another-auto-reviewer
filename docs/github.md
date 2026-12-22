@@ -50,7 +50,7 @@ and one summary comment; later pushes update the summary and add only new findin
 | `max_budget_usd` | unset | Per-run cap (client-side estimate); built-in `2.00` |
 | `max_turns` | unset | Agent turn cap; built-in `12` |
 | `severity_threshold` | unset | Lowest severity posted; built-in `low` |
-| `config` | | Operator config as inline TOML, every key plus `[repos."owner/*"]` tables (see [configuration.md](configuration.md)) |
+| `config` | | Operator config as TOML text, written to a file for the run; every key plus `[repos."owner/*"]` tables (see [configuration.md](configuration.md)) |
 | `config_path` | | Path to the repository's own `aar.toml` when it is not at the root (repository keys only) |
 | `claude_version` | `latest` | npm version of `@anthropic-ai/claude-code`; pin one if a release breaks you |
 

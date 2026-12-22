@@ -18,7 +18,6 @@ aar init --hook /srv/git/project.git
 # 3. run the worker (templates/aar-worker.service for systemd)
 export CLAUDE_CODE_OAUTH_TOKEN=...     # from `claude setup-token`
 export AAR_REVIEWS_DIR=/var/lib/aar/reviews
-export AAR_CONFIG_FILE=/etc/aar/aar.toml   # optional: tuning per repository, see below
 aar work
 ```
 
