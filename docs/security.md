@@ -24,8 +24,11 @@ operator config can refuse it altogether with `read_repo_config = false`
 
 **Operator config.** `AAR_CONFIG_FILE` and `AAR_CONFIG_TOML` are trusted as much as the
 environment they come from: whoever can edit them already controls the credentials next
-to them. The file holds no secrets, so it may be readable by the service user; the model
-cannot read it under `/etc` (denied) and must not be given it elsewhere.
+to them. The file named by `AAR_CONFIG_FILE` is added to the Read deny rules wherever it
+lives, but deny rules do not govern Bash, and the allowed `git diff` can print any file
+the service user can read (`git diff --no-index <file> /dev/null`). So the operator
+config may be readable by the service user, and it must hold nothing secret: a
+prompt-injected review could quote it.
 
 **Untrusted input.** The diff, file contents, commit messages and PR description are
 labelled untrusted in the system prompt. Posted bodies are stripped of images and raw

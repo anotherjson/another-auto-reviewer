@@ -182,3 +182,10 @@ def test_origin_name_from_checkout(tmp_path: Path):
         check=True,
     )
     assert origin_name(tmp_path) == "acme/web"
+
+
+def test_malformed_environment_value_is_a_config_error(tmp_path: Path):
+    with pytest.raises(ConfigError, match="AAR_MAX_TURNS='abc'"):
+        env_overrides({"AAR_MAX_TURNS": "abc"})
+    with pytest.raises(ConfigError, match="AAR_MIN_CONFIDENCE"):
+        load_config(tmp_path, {"AAR_MIN_CONFIDENCE": "high"})

@@ -9,10 +9,14 @@ services:
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
       GITEA_TOKEN: ${GITEA_TOKEN}
       AAR_STATE_DIR: /state
-      AAR_CONFIG_FILE: /etc/aar/aar.toml         # operator config, per-repository [repos] tables included
+      # Optional operator config with per-repository [repos] tables: copy
+      # templates/aar-operator.toml to ./aar.toml first, then uncomment this line AND the
+      # volume below together (a mount whose source is missing becomes an empty directory
+      # and fails every review).
+      # AAR_CONFIG_FILE: /etc/aar/aar.toml
     volumes:
       - aar-state:/state
-      - ./aar.toml:/etc/aar/aar.toml:ro          # copy templates/aar-operator.toml here
+      # - ./aar.toml:/etc/aar/aar.toml:ro
     ports:
       - "127.0.0.1:8787:8787"
     restart: unless-stopped

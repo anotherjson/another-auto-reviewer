@@ -63,8 +63,8 @@ repository locally, reviews, and posts. A newer push cancels an older queued one
    edit its `[repos."owner/name"]` tables ([configuration.md](configuration.md)). Changes
    apply to the next job; no restart needed.
 
-   With containers, use `templates/compose.yml` with the same variables; it mounts the
-   operator config from `./aar.toml`.
+   With containers, use `templates/compose.yml` with the same variables; uncomment its
+   two operator-config lines to mount `./aar.toml`.
    By hand: `aar serve --host 127.0.0.1 --port 8787`.
 3. Put it behind HTTPS (any reverse proxy) and add a repository or organisation webhook:
    **Settings → Webhooks → Add webhook → Forgejo/Gitea**, URL `https://host/webhook`,

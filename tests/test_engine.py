@@ -80,6 +80,12 @@ def test_deny_rules_dedup_and_empty_env():
     assert deny_rules(cfg, {"CLAUDE_CONFIG_DIR": ""}) == deny_rules(cfg, {})
     assert deny_rules(cfg, {"CLAUDE_CONFIG_DIR": "/etc"}) == deny_rules(cfg, {})
     assert deny_rules(cfg, {"CLAUDE_CONFIG_DIR": "/opt/cc"})[-1] == "Read(//opt/cc/**)"
+    # The operator config file is denied wherever it lives, after CLAUDE_CONFIG_DIR.
+    both = deny_rules(cfg, {"CLAUDE_CONFIG_DIR": "/opt/cc", "AAR_CONFIG_FILE": "/srv/aar/op.toml"})
+    assert both[-2:] == ("Read(//opt/cc/**)", "Read(//srv/aar/op.toml)")
+    assert deny_rules(cfg, {"AAR_CONFIG_FILE": " "}) == deny_rules(cfg, {})
+    relative = deny_rules(cfg, {"AAR_CONFIG_FILE": "op.toml"})[-1]
+    assert relative.startswith("Read(//") and relative.endswith("/op.toml)")
     # AAR_DENY_PATHS can only add: the defaults survive any override.
     assert set(defaults) <= set(deny_rules(Config(deny_paths=("~/.foo",)), {}))
 

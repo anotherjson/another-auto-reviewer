@@ -115,16 +115,24 @@ def _coerce(field: str, raw: str) -> Any:
     return raw
 
 
+def _coerce_env(field: str, raw: str) -> Any:
+    try:
+        return _coerce(field, raw)
+    except ValueError as exc:
+        raise ConfigError(f"{ENV_PREFIX}{field.upper()}={raw!r}: {exc}") from exc
+
+
 def env_overrides(env: Mapping[str, str]) -> dict[str, Any]:
     """Pure: AAR_MAX_TURNS=5 -> {'max_turns': 5}. Unknown keys are ignored, and so is an
-    empty value, so a CI input left blank falls through to the config files."""
+    empty value, so a CI input left blank falls through to the config files. A value that
+    does not parse raises ConfigError."""
     pairs = (
         (key[len(ENV_PREFIX) :].lower(), value)
         for key, value in env.items()
         if key.startswith(ENV_PREFIX)
     )
     return {
-        field: _coerce(field, value)
+        field: _coerce_env(field, value)
         for field, value in pairs
         if field in Config.model_fields and value.strip()
     }
