@@ -18,8 +18,7 @@ rather than a `claude login`, which would leave a credentials file in its home.
 
 **What the repository cannot do.** The reviewed commit's `.claude/settings.json` hooks
 and `.mcp.json` servers are not loaded (`--setting-sources user --strict-mcp-config`).
-Its `aar.toml` cannot change the binary, tools, model, budget or auth mode, and the
-operator config can refuse it altogether with `read_repo_config = false`
+Its `aar.toml` cannot change the binary, tools, model, budget or auth mode
 ([configuration.md](configuration.md)). Its `CLAUDE.md` is read, as project context.
 
 **Operator file.** `/etc/aar/aar.toml`, or the file named by `AAR_CONFIG_FILE`, is trusted

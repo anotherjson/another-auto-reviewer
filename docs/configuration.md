@@ -30,8 +30,6 @@ exclude_paths = ["generated/**"]
 severity_threshold = "low"
 extra_instructions = "Money is Decimal, never float."
 
-[repos."acme/third-party-mirror"]
-read_repo_config = false                 # ignore that repository's own aar.toml
 ```
 
 The file is read on every run, so edits apply to the next review. How it gets there:
@@ -43,7 +41,7 @@ The file is read on every run, so edits apply to the next review. How it gets th
 | GitHub Actions | The action's `config` input, usually `${{ vars.AAR_CONFIG }}` from an organisation variable; the action writes it to a file for the run |
 | GitLab CI | A CI/CD variable named `AAR_CONFIG_FILE` of type **File**: GitLab writes the value to a file and puts its path in the variable |
 | Forgejo / Gitea Actions | Write a variable to a file in the step: `printf '%s' "$AAR_CONFIG" > aar-operator.toml` and `AAR_CONFIG_FILE=aar-operator.toml` |
-| Terminal | `AAR_CONFIG_FILE=~/.config/aar.toml aar review`; the `[repos]` tables match the `origin` remote |
+| Terminal | `AAR_CONFIG_FILE=~/.config/aar.toml aar review`; `[repos]` tables do not apply, there being no repository name |
 
 A path in `AAR_CONFIG_FILE` must exist; the default may be absent.
 
@@ -69,7 +67,6 @@ because anyone who can open a PR controls that file.
 | `timeout_seconds` | `600` | Hard timeout for the model run |
 | `allowed_tools` | read-only set | Tools the model may use |
 | `deny_paths` | `[]` | Extra paths the model's Read, Grep and Glob may not touch, added to the built-in list (`/etc`, `/proc`, `/run`, `/root`, `~/.claude`, `~/.ssh`, `~/.config`, `~/.aws`, dotfile credentials), which always applies. Claude Code rule syntax: `//` = filesystem root, `~/` = home |
-| `read_repo_config` | `true` | Whether the repository's own `aar.toml` is read at all |
 
 Server settings are environment variables only: `AAR_STATE_DIR` (queue, mirrors,
 worktrees), `AAR_REVIEWS_DIR` (markdown output of the worker), `AAR_WEBHOOK_SECRET` and

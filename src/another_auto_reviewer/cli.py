@@ -18,7 +18,7 @@ from .config import Config, ConfigError, load_config
 from .engine import ClaudeCodeEngine, FakeEngine
 from .engine.base import Engine
 from .forge import PullRequestRef
-from .git import GitError, build_changeset, default_branch, ensure_merge_base, origin_name
+from .git import GitError, build_changeset, default_branch, ensure_merge_base
 from .pipeline import review_and_publish, review_changeset
 from .sinks import MarkdownSink, RdjsonlSink
 from .sinks.base import Sink
@@ -145,7 +145,7 @@ def _report(review, published) -> None:
 
 
 def review_local(args: argparse.Namespace, repo: Path, env: Mapping[str, str]) -> int:
-    config = load_config(repo, env, args.config, trust_file=True, repo=origin_name(repo))
+    config = load_config(repo, env, args.config, trust_file=True)
     base = args.base or default_branch(repo)
     review, published = review_and_publish(
         repo,

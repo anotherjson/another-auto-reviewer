@@ -17,6 +17,3 @@ exclude_paths = ["generated/**", "*.pb.go"]
 severity_threshold = "low"
 max_budget_usd = 5.0
 extra_instructions = "Money is Decimal, never float. Every ledger write must be idempotent."
-
-[repos."acme/third-party-mirror"]
-read_repo_config = false

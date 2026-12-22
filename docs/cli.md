@@ -26,5 +26,5 @@ configuration; `3` from `aar work --once` when the queue is empty.
 | `aar hook post-receive` | What the hook runs; reads ref updates on stdin |
 
 Configuration is read from `aar.toml` in the repository, the operator file outside it
-(`/etc/aar/aar.toml` or `AAR_CONFIG_FILE`, whose `[repos]` tables match the `origin`
-remote) and `AAR_*` variables; see [configuration.md](configuration.md).
+(`/etc/aar/aar.toml` or `AAR_CONFIG_FILE`) and `AAR_*` variables; see
+[configuration.md](configuration.md).

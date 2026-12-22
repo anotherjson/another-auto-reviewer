@@ -90,7 +90,6 @@ class Config(Frozen):
     deny_paths: tuple[str, ...] = ()  # added to DEFAULT_DENY_PATHS, never replacing it
     extra_instructions: str = ""
     skip_markers: tuple[str, ...] = ("[skip review]", "[no review]", "[skip aar]")
-    read_repo_config: bool = True
 
 
 def _coerce(field: str, raw: str) -> Any:
@@ -150,7 +149,6 @@ OPERATOR_ONLY_FIELDS = frozenset(
         "max_turns",
         "max_budget_usd",
         "timeout_seconds",
-        "read_repo_config",
     }
 )
 
@@ -219,18 +217,17 @@ def load_config(
     whoever supplied its path, lives in the commit under review, so its operator-only
     keys are dropped. Raises ConfigError."""
     operator = resolve_operator(operator_document(env), repo)
-    overrides = env_overrides(env)
     path = explicit_path or find_config_file(repo_dir)
-    if path and {**operator, **overrides}.get("read_repo_config", True):
+    file_values: dict[str, Any] = {}
+    if path:
         try:
-            found = _parse_source(str(path), path.read_text())
+            file_values = _parse_source(str(path), path.read_text())
         except OSError as exc:
             raise ConfigError(f"{path}: {exc}") from exc
-        found.pop(REPOS_TABLE, None)
-        file_values = found if trust_file else untrusted_file_values(found)
-    else:
-        file_values = {}
+        file_values.pop(REPOS_TABLE, None)
+        if not trust_file:
+            file_values = untrusted_file_values(file_values)
     try:
-        return Config(**{**operator, **file_values, **overrides})
+        return Config(**{**operator, **file_values, **env_overrides(env)})
     except ValidationError as exc:
         raise ConfigError(str(exc)) from exc

@@ -1,4 +1,3 @@
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -14,7 +13,6 @@ from another_auto_reviewer.config import (
     repo_matches,
     untrusted_file_values,
 )
-from another_auto_reviewer.git import name_from_url, origin_name
 
 
 def test_env_overrides_coerce_types():
@@ -119,21 +117,6 @@ def test_default_operator_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert operator_file({"AAR_CONFIG_FILE": "~/op.toml"}) == Path("~/op.toml").expanduser()
 
 
-def test_read_repo_config_false_ignores_the_repository_file(tmp_path: Path):
-    (tmp_path / "aar.toml").write_text('severity_threshold = "nit"\nexclude_paths = []\n')
-    assert load_config(tmp_path, operator(tmp_path, "read_repo_config = false")) == Config(
-        read_repo_config=False
-    )
-    env = operator(tmp_path, '[repos."acme/locked"]\nread_repo_config = false')
-    assert load_config(tmp_path, env, repo="acme/locked").severity_threshold == "low"
-    assert load_config(tmp_path, env, repo="acme/open").severity_threshold == "nit"
-    (tmp_path / "aar.toml").write_text("read_repo_config = false\n")
-    assert load_config(tmp_path, {}).read_repo_config is True
-    assert load_config(tmp_path, {"AAR_READ_REPO_CONFIG": "false"}) == Config(
-        read_repo_config=False
-    )
-
-
 def test_repo_file_sections_are_ignored(tmp_path: Path):
     (tmp_path / "aar.toml").write_text('[repos."*"]\nseverity_threshold = "high"\n')
     assert load_config(tmp_path, {}, repo="acme/web") == Config()
@@ -166,25 +149,6 @@ def test_repo_matches_patterns():
     assert repo_matches("acme/infra-dns", "*/infra-*")
     assert not repo_matches("acme/billing", "Acme/*")
     assert not repo_matches("", "*")
-
-
-def test_name_from_url():
-    assert name_from_url("https://github.com/acme/billing.git") == "acme/billing"
-    assert name_from_url("https://codeberg.org/acme/billing") == "acme/billing"
-    assert name_from_url("ssh://git@forge.example:2222/acme/billing.git") == "acme/billing"
-    assert name_from_url("git@github.com:acme/billing.git\n") == "acme/billing"
-    assert name_from_url("/srv/git/billing.git") == "git/billing"
-    assert name_from_url("billing.git") == "" and name_from_url("") == ""
-
-
-def test_origin_name_from_checkout(tmp_path: Path):
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    assert origin_name(tmp_path) == ""
-    subprocess.run(
-        ["git", "-C", str(tmp_path), "remote", "add", "origin", "git@github.com:acme/web.git"],
-        check=True,
-    )
-    assert origin_name(tmp_path) == "acme/web"
 
 
 def test_malformed_environment_value_is_a_config_error(tmp_path: Path):

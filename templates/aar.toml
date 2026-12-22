@@ -15,7 +15,6 @@ timeout_seconds = 600
 # ~/.npmrc, ~/.docker), which always applies. Claude Code rule syntax: `//` is the
 # filesystem root, `~/` the home directory (a single leading `/` is NOT absolute).
 deny_paths = []
-read_repo_config = true
 
 # Repository keys. Honoured everywhere.
 severity_threshold = "low"    # critical | high | medium | low | nit

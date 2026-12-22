@@ -75,9 +75,8 @@ extra_instructions = "Money is Decimal, never float."
 ```
 
 Editing the variable retunes every repository on its next review; no commit is needed. A
-repository's own `aar.toml` still applies on top for repository keys unless the config
-sets `read_repo_config = false` for it. Explicit action inputs (`model`, ...) win over the
-config.
+repository's own `aar.toml` still applies on top for repository keys, and explicit action
+inputs (`model`, ...) win over the config.
 
 ## Notes
 
