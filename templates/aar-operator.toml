@@ -1,6 +1,5 @@
-# Operator config: lives with the reviewer, never in a reviewed repository. Read from
-# /etc/aar/aar.toml, or from the path in AAR_CONFIG_FILE. Every key of aar.toml is
-# allowed. Precedence and matching rules: docs/configuration.md.
+# A config file to pass with --config or AAR_CONFIG_FILE; the webhook service and worker
+# read /etc/aar/aar.toml by default. Every key of aar.toml is allowed. docs/configuration.md.
 
 model = "sonnet"
 max_budget_usd = 2.0

@@ -50,14 +50,14 @@ and one summary comment; later pushes update the summary and add only new findin
 | `max_budget_usd` | unset | Per-run cap (client-side estimate); built-in `2.00` |
 | `max_turns` | unset | Agent turn cap; built-in `12` |
 | `severity_threshold` | unset | Lowest severity posted; built-in `low` |
-| `config` | | Operator config as TOML text, written to a file for the run; every key plus `[repos."owner/*"]` tables (see [configuration.md](configuration.md)) |
-| `config_path` | | Path to the repository's own `aar.toml` when it is not at the root (repository keys only) |
+| `config` | | Config as TOML text, written to a file for the run; every key (see [configuration.md](configuration.md)) |
+| `config_path` | | Path to a config file in the repository, passed as `--config`; every key. Wins over `config` when both are set |
 | `claude_version` | `latest` | npm version of `@anthropic-ai/claude-code`; pin one if a release breaks you |
 
-## Tuning every repository from one place
+## One config for every repository
 
-Put the operator config in an organisation variable (**Organization settings → Secrets
-and variables → Actions → Variables**, name `AAR_CONFIG`) and pass it from the workflow:
+Put the TOML in an organisation variable (**Organization settings → Secrets and
+variables → Actions → Variables**, name `AAR_CONFIG`) and pass it from each workflow:
 
 ```yaml
       - uses: anotherjson/another-auto-reviewer@main
@@ -66,17 +66,9 @@ and variables → Actions → Variables**, name `AAR_CONFIG`) and pass it from t
           config: ${{ vars.AAR_CONFIG }}
 ```
 
-```toml
-severity_threshold = "medium"
-
-[repos."acme/billing"]
-severity_threshold = "low"
-extra_instructions = "Money is Decimal, never float."
-```
-
-Editing the variable retunes every repository on its next review; no commit is needed. A
-repository's own `aar.toml` still applies on top for repository keys, and explicit action
-inputs (`model`, ...) win over the config.
+Editing the variable applies on the next review. A repository's own `aar.toml` still
+tunes repository keys on top, and explicit inputs (`model`, ...) win over both. Keys and
+precedence: [configuration.md](configuration.md).
 
 ## Notes
 

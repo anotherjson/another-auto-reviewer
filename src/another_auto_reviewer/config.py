@@ -1,4 +1,4 @@
-"""Configuration: defaults < operator file < repository aar.toml < AAR_* environment."""
+"""Configuration: defaults < config file < the checkout's aar.toml < AAR_* environment."""
 
 from __future__ import annotations
 
@@ -95,22 +95,18 @@ class Config(Frozen):
 def _coerce(field: str, raw: str) -> Any:
     """Turn an environment string into the type the Config field expects."""
     annotation = Config.model_fields[field].annotation
-    if annotation is bool:
-        return raw.strip().lower() in {"1", "true", "yes", "on"}
-    if annotation is int:
-        return int(raw)
-    if annotation is float:
-        return float(raw)
+    try:
+        if annotation is bool:
+            return raw.strip().lower() in {"1", "true", "yes", "on"}
+        if annotation is int:
+            return int(raw)
+        if annotation is float:
+            return float(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{ENV_PREFIX}{field.upper()}={raw!r}: {exc}") from exc
     if annotation == tuple[str, ...]:
         return tuple(part.strip() for part in raw.split(",") if part.strip())
     return raw
-
-
-def _coerce_env(field: str, raw: str) -> Any:
-    try:
-        return _coerce(field, raw)
-    except ValueError as exc:
-        raise ConfigError(f"{ENV_PREFIX}{field.upper()}={raw!r}: {exc}") from exc
 
 
 def env_overrides(env: Mapping[str, str]) -> dict[str, Any]:
@@ -121,7 +117,7 @@ def env_overrides(env: Mapping[str, str]) -> dict[str, Any]:
         if key.startswith(ENV_PREFIX)
     )
     return {
-        field: _coerce_env(field, value)
+        field: _coerce(field, value)
         for field, value in pairs
         if field in Config.model_fields and value.strip()
     }
@@ -135,9 +131,16 @@ def parse_toml(text: str) -> dict[str, Any]:
     return _tuples(tomllib.loads(text))
 
 
-# Fields that decide what gets executed or how much it may cost. They are honoured only
-# from the operator's environment or an explicit --config path, never from an aar.toml
-# inside the commit under review, which anyone who can open a PR controls.
+def read_toml(path: Path) -> dict[str, Any]:
+    try:
+        return parse_toml(path.read_text())
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise ConfigError(f"{path}: {exc}") from exc
+
+
+# Fields that decide what gets executed or how much it may cost. An aar.toml the tool finds
+# on its own in the checkout may not set them: the commit under review controls that file.
+# A file passed explicitly may set anything.
 OPERATOR_ONLY_FIELDS = frozenset(
     {
         "claude_bin",
@@ -154,13 +157,8 @@ OPERATOR_ONLY_FIELDS = frozenset(
 
 
 def untrusted_file_values(values: Mapping[str, Any]) -> dict[str, Any]:
-    """Pure: drop operator-only keys from a repo-supplied config."""
+    """Pure: drop operator-only keys from a config found in the checkout."""
     return {k: v for k, v in values.items() if k not in OPERATOR_ONLY_FIELDS}
-
-
-def repo_matches(repo: str, pattern: str) -> bool:
-    """Pure: shell-glob `pattern` against an `owner/name`; `*` also crosses the slash."""
-    return bool(repo) and fnmatchcase(repo, pattern)
 
 
 def resolve_operator(document: Mapping[str, Any], repo: str) -> dict[str, Any]:
@@ -172,16 +170,9 @@ def resolve_operator(document: Mapping[str, Any], repo: str) -> dict[str, Any]:
     for pattern, table in tables.items():
         if not isinstance(table, Mapping):
             raise ConfigError(f'[{REPOS_TABLE}."{pattern}"] must be a table')
-        if repo_matches(repo, pattern):
+        if repo and fnmatchcase(repo, pattern):
             merged.update(_tuples(table))
     return merged
-
-
-def _parse_source(label: str, text: str) -> dict[str, Any]:
-    try:
-        return parse_toml(text)
-    except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"{label}: {exc}") from exc
 
 
 def operator_file(env: Mapping[str, str]) -> Path:
@@ -191,42 +182,24 @@ def operator_file(env: Mapping[str, str]) -> Path:
 
 
 def operator_document(env: Mapping[str, str]) -> dict[str, Any]:
-    """The operator file's contents. A named file must exist; the default may be absent."""
+    """The passed config file's contents. A named file must exist; the default may be absent."""
     path = operator_file(env)
     if path == DEFAULT_OPERATOR_FILE and not path.is_file():
         return {}
-    try:
-        return _parse_source(str(path), path.read_text())
-    except OSError as exc:
-        raise ConfigError(f"{OPERATOR_FILE_VAR}={path}: {exc}") from exc
+    return read_toml(path)
 
 
 def find_config_file(repo_dir: Path) -> Path | None:
     return next((p for p in (repo_dir / n for n in CONFIG_FILENAMES) if p.is_file()), None)
 
 
-def load_config(
-    repo_dir: Path,
-    env: Mapping[str, str],
-    explicit_path: Path | None = None,
-    *,
-    trust_file: bool = False,
-    repo: str = "",
-) -> Config:
-    """`trust_file` is True only for a developer's own checkout: in CI the repository file,
-    whoever supplied its path, lives in the commit under review, so its operator-only
-    keys are dropped. Raises ConfigError."""
+def load_config(repo_dir: Path, env: Mapping[str, str], *, repo: str = "") -> Config:
+    """Merge defaults < the config file (AAR_CONFIG_FILE or the default) < the checkout's
+    own aar.toml, repository keys only < AAR_* variables. Raises ConfigError."""
     operator = resolve_operator(operator_document(env), repo)
-    path = explicit_path or find_config_file(repo_dir)
-    file_values: dict[str, Any] = {}
-    if path:
-        try:
-            file_values = _parse_source(str(path), path.read_text())
-        except OSError as exc:
-            raise ConfigError(f"{path}: {exc}") from exc
-        file_values.pop(REPOS_TABLE, None)
-        if not trust_file:
-            file_values = untrusted_file_values(file_values)
+    found = find_config_file(repo_dir)
+    file_values = untrusted_file_values(read_toml(found)) if found else {}
+    file_values.pop(REPOS_TABLE, None)
     try:
         return Config(**{**operator, **file_values, **env_overrides(env)})
     except ValidationError as exc:

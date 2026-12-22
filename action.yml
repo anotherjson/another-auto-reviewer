@@ -31,14 +31,11 @@ inputs:
     required: false
   config:
     description: >-
-      Operator config as TOML text, written to a file for the run: every key of aar.toml
-      plus [repos."owner/*"] tables. Usually an organisation variable. The inputs above
-      override it. See docs/configuration.md.
+      Config as TOML text, written to a file for the run. Every key of aar.toml. Usually
+      an organisation variable. The inputs above override it. See docs/configuration.md.
     required: false
   config_path:
-    description: >-
-      Path of the repository's own aar.toml when it is not at the root. Repository keys
-      only: the commit under review controls this file.
+    description: Path of a config file in the repository. Every key; wins over `config`.
     required: false
   claude_version:
     description: >-

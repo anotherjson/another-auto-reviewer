@@ -14,7 +14,7 @@ import httpx
 
 from . import __version__
 from . import queue as q
-from .config import Config, ConfigError, load_config
+from .config import OPERATOR_FILE_VAR, ConfigError, load_config
 from .engine import ClaudeCodeEngine, FakeEngine
 from .engine.base import Engine
 from .forge import PullRequestRef
@@ -57,11 +57,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     r.add_argument("--pr", help="owner/repo#N for a forge sink outside of CI")
     r.add_argument("--out", type=Path, help="write markdown/rdjsonl here instead of stdout")
-    r.add_argument(
-        "--config",
-        type=Path,
-        help="path to the repository's aar.toml when it is not at the root",
-    )
+    r.add_argument("--config", type=Path, help="config file; the same as AAR_CONFIG_FILE")
     r.add_argument("--context", default="", help="PR title/description, treated as untrusted")
     r.add_argument("--strict", action="store_true", help="exit 1 if the engine failed")
 
@@ -93,8 +89,10 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
-def make_engine(name: str, fixture: Path | None = None) -> Engine:
-    return FakeEngine(fixture) if name == "fake" else ClaudeCodeEngine()
+def make_engine(
+    name: str, fixture: Path | None = None, env: Mapping[str, str] | None = None
+) -> Engine:
+    return FakeEngine(fixture) if name == "fake" else ClaudeCodeEngine(env)
 
 
 def make_local_sink(name: str, out: Path | None) -> Sink:
@@ -145,14 +143,14 @@ def _report(review, published) -> None:
 
 
 def review_local(args: argparse.Namespace, repo: Path, env: Mapping[str, str]) -> int:
-    config = load_config(repo, env, args.config, trust_file=True)
+    config = load_config(repo, env)
     base = args.base or default_branch(repo)
     review, published = review_and_publish(
         repo,
         base,
         args.head,
         config,
-        make_engine(args.engine, args.fake_fixture),
+        make_engine(args.engine, args.fake_fixture, env),
         make_local_sink(args.sink, args.out),
         args.context,
     )
@@ -173,7 +171,7 @@ def review_forge(args: argparse.Namespace, repo: Path, env: Mapping[str, str]) -
     if pr.draft:
         _log("pull request is a draft; skipping")
         return EXIT_OK
-    config: Config = load_config(repo, env, args.config, trust_file=False, repo=pr.full_name)
+    config = load_config(repo, env, repo=pr.full_name)
     if forge == "github":
         merge_base = gha.merge_base_via_api(pr, token)
     else:
@@ -184,7 +182,7 @@ def review_forge(args: argparse.Namespace, repo: Path, env: Mapping[str, str]) -
     review = review_changeset(
         changeset,
         config,
-        make_engine(args.engine, args.fake_fixture),
+        make_engine(args.engine, args.fake_fixture, env),
         sink.existing(),
         pr.context,
     )
@@ -195,7 +193,9 @@ def review_forge(args: argparse.Namespace, repo: Path, env: Mapping[str, str]) -
 
 def cmd_review(args: argparse.Namespace) -> int:
     repo = args.repo.resolve()
-    env = os.environ
+    env = dict(os.environ)
+    if args.config:
+        env[OPERATOR_FILE_VAR] = str(args.config)
     try:
         if args.sink in FORGE_SINKS:
             return review_forge(args, repo, env)

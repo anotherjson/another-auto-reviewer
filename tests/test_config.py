@@ -10,7 +10,6 @@ from another_auto_reviewer.config import (
     env_overrides,
     load_config,
     operator_file,
-    repo_matches,
     untrusted_file_values,
 )
 
@@ -21,6 +20,8 @@ def test_env_overrides_coerce_types():
         "AAR_BARE": "true",
         "AAR_MAX_BUDGET_USD": "0.5",
         "AAR_EXCLUDE_PATHS": "a/**, *.b",
+        "AAR_MODEL": "",
+        "AAR_SEVERITY_THRESHOLD": "  ",
         "AAR_UNKNOWN": "x",
         "OTHER": "y",
     }
@@ -30,28 +31,30 @@ def test_env_overrides_coerce_types():
         "max_budget_usd": 0.5,
         "exclude_paths": ("a/**", "*.b"),
     }
-
-
-def test_load_config_merges_file_then_env(tmp_path: Path):
-    (tmp_path / "aar.toml").write_text('model = "opus"\nmax_turns = 3\nexclude_paths = ["x/**"]\n')
-    cfg = load_config(tmp_path, {"AAR_MAX_TURNS": "9"}, trust_file=True)
-    assert cfg == Config(model="opus", max_turns=9, exclude_paths=("x/**",))
-    # Without trust the repo file may only tune filters, not the model or the turn cap.
-    assert load_config(tmp_path, {}) == Config(exclude_paths=("x/**",))
+    with pytest.raises(ConfigError, match="AAR_MAX_TURNS='abc'"):
+        env_overrides({"AAR_MAX_TURNS": "abc"})
 
 
 def test_defaults_without_file(tmp_path: Path):
     assert load_config(tmp_path, {}) == Config()
 
 
+def test_checkout_file_sets_repository_keys_only(tmp_path: Path):
+    (tmp_path / "aar.toml").write_text(
+        'model = "opus"\nmax_turns = 3\nexclude_paths = ["x/**"]\n'
+        '[repos."*"]\nmin_confidence = 0.9\n'
+    )
+    assert load_config(tmp_path, {"AAR_MAX_TURNS": "9"}) == Config(
+        max_turns=9, exclude_paths=("x/**",)
+    )
+
+
 def test_deny_paths_are_operator_only():
-    # A PR under review must not be able to shrink the list of files the model may not read.
     values = {"deny_paths": ["~/.ssh/**"], "severity_threshold": "high"}
     assert untrusted_file_values(values) == {"severity_threshold": "high"}
     assert env_overrides({"AAR_DENY_PATHS": "//srv/**, ~/.foo"}) == {
         "deny_paths": ("//srv/**", "~/.foo")
     }
-    # The field holds additions only; the built-in list is applied by the engine regardless.
     assert Config().deny_paths == ()
     assert all(not p.startswith("/") or p.startswith("//") for p in DEFAULT_DENY_PATHS)
 
@@ -71,27 +74,28 @@ max_budget_usd = 5.0
 """
 
 
-def operator(tmp_path: Path, text: str) -> dict[str, str]:
-    path = tmp_path / "operator.toml"
+def passed(tmp_path: Path, text: str) -> dict[str, str]:
+    path = tmp_path / "passed.toml"
     path.write_text(text)
     return {"AAR_CONFIG_FILE": str(path)}
 
 
-def test_operator_file_applies_matching_repo_tables(tmp_path: Path):
-    env = operator(tmp_path, OPERATOR_TOML)
+def test_passed_file_sets_everything_and_matches_repo_tables(tmp_path: Path):
+    env = passed(tmp_path, OPERATOR_TOML)
     assert load_config(tmp_path, env) == Config(
         model="opus", severity_threshold="medium", extra_instructions="Org rule."
     )
     assert load_config(tmp_path, env, repo="acme/web").exclude_paths == ("generated/**",)
     assert load_config(tmp_path, env, repo="other/web").exclude_paths == Config().exclude_paths
+    assert load_config(tmp_path, env, repo="Acme/web").exclude_paths == Config().exclude_paths
     billing = load_config(tmp_path, env, repo="acme/billing")
     assert billing.severity_threshold == "low" and billing.max_budget_usd == 5.0
     assert billing.extra_instructions == "Money is Decimal."
     assert billing.exclude_paths == ("generated/**",) and billing.model == "opus"
 
 
-def test_precedence_operator_then_repo_file_then_env(tmp_path: Path):
-    env = operator(
+def test_precedence_passed_file_then_checkout_file_then_env(tmp_path: Path):
+    env = passed(
         tmp_path,
         'model = "opus"\nseverity_threshold = "high"\nmin_confidence = 0.9\nmax_turns = 3\n'
         '[repos."acme/web"]\nmax_turns = 4\n',
@@ -106,7 +110,7 @@ def test_precedence_operator_then_repo_file_then_env(tmp_path: Path):
     assert cfg.severity_threshold == "critical"
 
 
-def test_default_operator_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_default_config_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     default = tmp_path / "etc" / "aar.toml"
     monkeypatch.setattr(config, "DEFAULT_OPERATOR_FILE", default)
     assert operator_file({}) == default
@@ -117,42 +121,17 @@ def test_default_operator_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert operator_file({"AAR_CONFIG_FILE": "~/op.toml"}) == Path("~/op.toml").expanduser()
 
 
-def test_repo_file_sections_are_ignored(tmp_path: Path):
-    (tmp_path / "aar.toml").write_text('[repos."*"]\nseverity_threshold = "high"\n')
-    assert load_config(tmp_path, {}, repo="acme/web") == Config()
-
-
-def test_empty_environment_values_are_unset():
-    assert env_overrides(
-        {"AAR_MODEL": "", "AAR_MAX_TURNS": "  ", "AAR_SEVERITY_THRESHOLD": "high"}
-    ) == {"severity_threshold": "high"}
-
-
 def test_config_errors_name_the_source(tmp_path: Path):
-    with pytest.raises(ConfigError, match=r"operator\.toml"):
-        load_config(tmp_path, operator(tmp_path, "model = \n"))
-    with pytest.raises(ConfigError, match="AAR_CONFIG_FILE"):
+    with pytest.raises(ConfigError, match=r"passed\.toml"):
+        load_config(tmp_path, passed(tmp_path, "model = \n"))
+    with pytest.raises(ConfigError, match=r"missing\.toml"):
         load_config(tmp_path, {"AAR_CONFIG_FILE": str(tmp_path / "missing.toml")})
     with pytest.raises(ConfigError, match="typo"):
-        load_config(tmp_path, operator(tmp_path, "typo = 1"))
+        load_config(tmp_path, passed(tmp_path, "typo = 1"))
     with pytest.raises(ConfigError, match="must be a table"):
-        load_config(tmp_path, operator(tmp_path, "repos = 1"))
+        load_config(tmp_path, passed(tmp_path, "repos = 1"))
+    with pytest.raises(ConfigError, match="AAR_MIN_CONFIDENCE"):
+        load_config(tmp_path, {"AAR_MIN_CONFIDENCE": "high"})
     (tmp_path / "aar.toml").write_text("severity_threshold = 3\n")
     with pytest.raises(ConfigError):
         load_config(tmp_path, {})
-
-
-def test_repo_matches_patterns():
-    assert repo_matches("acme/billing", "acme/billing")
-    assert repo_matches("acme/billing", "acme/*")
-    assert repo_matches("acme/billing", "*")
-    assert repo_matches("acme/infra-dns", "*/infra-*")
-    assert not repo_matches("acme/billing", "Acme/*")
-    assert not repo_matches("", "*")
-
-
-def test_malformed_environment_value_is_a_config_error(tmp_path: Path):
-    with pytest.raises(ConfigError, match="AAR_MAX_TURNS='abc'"):
-        env_overrides({"AAR_MAX_TURNS": "abc"})
-    with pytest.raises(ConfigError, match="AAR_MIN_CONFIDENCE"):
-        load_config(tmp_path, {"AAR_MIN_CONFIDENCE": "high"})

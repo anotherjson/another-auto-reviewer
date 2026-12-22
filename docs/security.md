@@ -18,15 +18,17 @@ rather than a `claude login`, which would leave a credentials file in its home.
 
 **What the repository cannot do.** The reviewed commit's `.claude/settings.json` hooks
 and `.mcp.json` servers are not loaded (`--setting-sources user --strict-mcp-config`).
-Its `aar.toml` cannot change the binary, tools, model, budget or auth mode
-([configuration.md](configuration.md)). Its `CLAUDE.md` is read, as project context.
+An `aar.toml` the tool finds in the commit cannot change the binary, tools, model,
+budget or auth mode; a file passed with `--config` or `AAR_CONFIG_FILE` can, because the
+caller chose it ([configuration.md](configuration.md)). Its `CLAUDE.md` is read, as
+project context.
 
-**Operator file.** `/etc/aar/aar.toml`, or the file named by `AAR_CONFIG_FILE`, is trusted
-as much as the environment it comes from: whoever can edit it already controls the
-credentials next to it. It is added to the Read deny rules wherever it lives, but deny rules do not govern Bash, and the allowed `git diff` can print any file
-the service user can read (`git diff --no-index <file> /dev/null`). So the operator
-config may be readable by the service user, and it must hold nothing secret: a
-prompt-injected review could quote it.
+**Config file.** The passed file, or `/etc/aar/aar.toml`, is trusted as much as the
+environment it comes from: whoever can edit it already controls the credentials next to
+it. It is added to the Read deny rules wherever it lives, but deny rules do not govern
+Bash, and the allowed `git diff` can print any file the service user can read
+(`git diff --no-index <file> /dev/null`). So it may be readable by the service user, and
+it must hold nothing secret: a prompt-injected review could quote it.
 
 **Untrusted input.** The diff, file contents, commit messages and PR description are
 labelled untrusted in the system prompt. Posted bodies are stripped of images and raw
