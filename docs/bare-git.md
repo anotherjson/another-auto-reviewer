@@ -21,6 +21,11 @@ export AAR_REVIEWS_DIR=/var/lib/aar/reviews
 aar work
 ```
 
+Repositories without a web UI rarely carry an `aar.toml`; tune them from the worker side
+instead. Copy `templates/aar-operator.toml` to `/etc/aar/aar.toml` and add a table per
+repository, named `local/<directory name without .git>` (or `<--owner>/<name>` if the hook
+was installed with `--owner`). See [configuration.md](configuration.md).
+
 The hook only writes a row to `$AAR_STATE_DIR/queue.sqlite` and returns, so pushes are
 never slowed down. The worker processes the queue in order; a newer push to the same
 branch supersedes an older queued one.

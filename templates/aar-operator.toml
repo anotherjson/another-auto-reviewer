@@ -1,0 +1,18 @@
+# A config file to pass with --config or AAR_CONFIG_FILE; the webhook service and worker
+# read /etc/aar/aar.toml by default. Every key of aar.toml is allowed. docs/configuration.md.
+
+model = "sonnet"
+max_budget_usd = 2.0
+severity_threshold = "medium"
+extra_instructions = """
+Flag any new dependency on a network service without a timeout.
+"""
+
+# Shell globs against owner/name; every matching table applies, later ones win.
+[repos."acme/*"]
+exclude_paths = ["generated/**", "*.pb.go"]
+
+[repos."acme/billing"]
+severity_threshold = "low"
+max_budget_usd = 5.0
+extra_instructions = "Money is Decimal, never float. Every ledger write must be idempotent."

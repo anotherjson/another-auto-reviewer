@@ -46,12 +46,29 @@ and one summary comment; later pushes update the summary and add only new findin
 | `claude_code_oauth_token` | | Subscription token from `claude setup-token` |
 | `anthropic_api_key` | | API key instead of the token |
 | `github_token` | `${{ github.token }}` | Posts comments; needs `pull-requests: write` |
-| `model` | `sonnet` | Any `claude --model` value |
-| `max_budget_usd` | `2.00` | Per-run cap (client-side estimate) |
-| `max_turns` | `12` | Agent turn cap |
-| `severity_threshold` | `low` | Lowest severity posted |
-| `config_path` | | Path to an `aar.toml` in the repo (repository keys only; see [configuration.md](configuration.md)) |
+| `model` | unset | Any `claude --model` value; unset, `config` or the built-in `sonnet` decides |
+| `max_budget_usd` | unset | Per-run cap (client-side estimate); built-in `2.00` |
+| `max_turns` | unset | Agent turn cap; built-in `12` |
+| `severity_threshold` | unset | Lowest severity posted; built-in `low` |
+| `config` | | Config as TOML text, written to a file for the run; every key (see [configuration.md](configuration.md)) |
+| `config_path` | | Path to a config file in the repository, passed as `--config`; every key. Wins over `config` when both are set |
 | `claude_version` | `latest` | npm version of `@anthropic-ai/claude-code`; pin one if a release breaks you |
+
+## One config for every repository
+
+Put the TOML in an organisation variable (**Organization settings → Secrets and
+variables → Actions → Variables**, name `AAR_CONFIG`) and pass it from each workflow:
+
+```yaml
+      - uses: anotherjson/another-auto-reviewer@main
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          config: ${{ vars.AAR_CONFIG }}
+```
+
+Editing the variable applies on the next review. A repository's own `aar.toml` still
+tunes repository keys on top, and explicit inputs (`model`, ...) win over both. Keys and
+precedence: [configuration.md](configuration.md).
 
 ## Notes
 

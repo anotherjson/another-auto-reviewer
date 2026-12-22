@@ -35,5 +35,6 @@ jobs:
       - uses: anotherjson/another-auto-reviewer@main   # pin to a tag or SHA in real use
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          config: ${{ vars.AAR_CONFIG }}
           model: sonnet
           max_budget_usd: "2.00"

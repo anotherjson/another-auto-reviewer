@@ -1,18 +1,22 @@
-"""Configuration: repo-level aar.toml merged with AAR_* environment overrides."""
+"""Configuration: defaults < config file < the checkout's aar.toml < AAR_* environment."""
 
 from __future__ import annotations
 
 import tomllib
 from collections.abc import Mapping
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from .model import Frozen, Severity
 
 CONFIG_FILENAMES = ("aar.toml", ".aar.toml")
 ENV_PREFIX = "AAR_"
+OPERATOR_FILE_VAR = "AAR_CONFIG_FILE"
+DEFAULT_OPERATOR_FILE = Path("/etc/aar/aar.toml")
+REPOS_TABLE = "repos"
 
 DEFAULT_EXCLUDES = (
     "*.lock",
@@ -65,6 +69,10 @@ DEFAULT_DENY_PATHS = (
 )
 
 
+class ConfigError(ValueError):
+    """A configuration source could not be read, parsed or validated."""
+
+
 class Config(Frozen):
     model: str = "sonnet"
     auth: Literal["oauth", "api_key", "inherit"] = "oauth"
@@ -87,35 +95,52 @@ class Config(Frozen):
 def _coerce(field: str, raw: str) -> Any:
     """Turn an environment string into the type the Config field expects."""
     annotation = Config.model_fields[field].annotation
-    if annotation is bool:
-        return raw.strip().lower() in {"1", "true", "yes", "on"}
-    if annotation is int:
-        return int(raw)
-    if annotation is float:
-        return float(raw)
+    try:
+        if annotation is bool:
+            return raw.strip().lower() in {"1", "true", "yes", "on"}
+        if annotation is int:
+            return int(raw)
+        if annotation is float:
+            return float(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{ENV_PREFIX}{field.upper()}={raw!r}: {exc}") from exc
     if annotation == tuple[str, ...]:
         return tuple(part.strip() for part in raw.split(",") if part.strip())
     return raw
 
 
 def env_overrides(env: Mapping[str, str]) -> dict[str, Any]:
-    """Pure: AAR_MAX_TURNS=5 -> {'max_turns': 5}. Unknown keys are ignored."""
+    """Pure: AAR_MAX_TURNS=5 -> {'max_turns': 5}. Unknown keys and empty values are ignored."""
     pairs = (
         (key[len(ENV_PREFIX) :].lower(), value)
         for key, value in env.items()
         if key.startswith(ENV_PREFIX)
     )
-    return {field: _coerce(field, value) for field, value in pairs if field in Config.model_fields}
+    return {
+        field: _coerce(field, value)
+        for field, value in pairs
+        if field in Config.model_fields and value.strip()
+    }
+
+
+def _tuples(values: Mapping[str, Any]) -> dict[str, Any]:
+    return {k: tuple(v) if isinstance(v, list) else v for k, v in values.items()}
 
 
 def parse_toml(text: str) -> dict[str, Any]:
-    data = tomllib.loads(text)
-    return {k: tuple(v) if isinstance(v, list) else v for k, v in data.items()}
+    return _tuples(tomllib.loads(text))
 
 
-# Fields that decide what gets executed or how much it may cost. They are honoured only
-# from the operator's environment or an explicit --config path, never from an aar.toml
-# inside the commit under review, which anyone who can open a PR controls.
+def read_toml(path: Path) -> dict[str, Any]:
+    try:
+        return parse_toml(path.read_text())
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise ConfigError(f"{path}: {exc}") from exc
+
+
+# Fields that decide what gets executed or how much it may cost. An aar.toml the tool finds
+# on its own in the checkout may not set them: the commit under review controls that file.
+# A file passed explicitly may set anything.
 OPERATOR_ONLY_FIELDS = frozenset(
     {
         "claude_bin",
@@ -132,26 +157,50 @@ OPERATOR_ONLY_FIELDS = frozenset(
 
 
 def untrusted_file_values(values: Mapping[str, Any]) -> dict[str, Any]:
-    """Pure: drop operator-only keys from a repo-supplied config."""
+    """Pure: drop operator-only keys from a config found in the checkout."""
     return {k: v for k, v in values.items() if k not in OPERATOR_ONLY_FIELDS}
+
+
+def resolve_operator(document: Mapping[str, Any], repo: str) -> dict[str, Any]:
+    """Pure: the top-level keys, then every `[repos]` table matching `repo`, in file order."""
+    merged = {k: v for k, v in document.items() if k != REPOS_TABLE}
+    tables = document.get(REPOS_TABLE, {})
+    if not isinstance(tables, Mapping):
+        raise ConfigError(f"[{REPOS_TABLE}] must be a table of tables")
+    for pattern, table in tables.items():
+        if not isinstance(table, Mapping):
+            raise ConfigError(f'[{REPOS_TABLE}."{pattern}"] must be a table')
+        if repo and fnmatchcase(repo, pattern):
+            merged.update(_tuples(table))
+    return merged
+
+
+def operator_file(env: Mapping[str, str]) -> Path:
+    """Pure: the path named by AAR_CONFIG_FILE, else the default."""
+    named = env.get(OPERATOR_FILE_VAR, "").strip()
+    return Path(named).expanduser() if named else DEFAULT_OPERATOR_FILE
+
+
+def operator_document(env: Mapping[str, str]) -> dict[str, Any]:
+    """The passed config file's contents. A named file must exist; the default may be absent."""
+    path = operator_file(env)
+    if path == DEFAULT_OPERATOR_FILE and not path.is_file():
+        return {}
+    return read_toml(path)
 
 
 def find_config_file(repo_dir: Path) -> Path | None:
     return next((p for p in (repo_dir / n for n in CONFIG_FILENAMES) if p.is_file()), None)
 
 
-def load_config(
-    repo_dir: Path,
-    env: Mapping[str, str],
-    explicit_path: Path | None = None,
-    *,
-    trust_file: bool = False,
-) -> Config:
-    """Merge defaults < aar.toml < environment. `trust_file` says whether the config
-    file (explicit or found in the repository) may set operator-only keys. It is True
-    only when a developer reviews their own checkout; in CI the file lives in the commit
-    under review, whoever supplied its path, so its operator-only keys are ignored."""
-    path = explicit_path or find_config_file(repo_dir)
-    found = parse_toml(path.read_text()) if path else {}
-    file_values = found if trust_file else untrusted_file_values(found)
-    return Config(**{**file_values, **env_overrides(env)})
+def load_config(repo_dir: Path, env: Mapping[str, str], *, repo: str = "") -> Config:
+    """Merge defaults < the config file (AAR_CONFIG_FILE or the default) < the checkout's
+    own aar.toml, repository keys only < AAR_* variables. Raises ConfigError."""
+    operator = resolve_operator(operator_document(env), repo)
+    found = find_config_file(repo_dir)
+    file_values = untrusted_file_values(read_toml(found)) if found else {}
+    file_values.pop(REPOS_TABLE, None)
+    try:
+        return Config(**{**operator, **file_values, **env_overrides(env)})
+    except ValidationError as exc:
+        raise ConfigError(str(exc)) from exc

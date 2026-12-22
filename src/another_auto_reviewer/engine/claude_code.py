@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ..config import DEFAULT_DENY_PATHS, Config
+from ..config import DEFAULT_DENY_PATHS, Config, operator_file
 from ..model import ChangeSet, EngineResult, ReviewOutput
 from ..prompt import findings_schema, system_prompt, user_prompt
 
@@ -37,14 +37,16 @@ def deny_rules(config: Config, env: Mapping[str, str]) -> tuple[str, ...]:
 
     One `Read(<pattern>)` per entry of DEFAULT_DENY_PATHS, which is always applied, then
     config.deny_paths (operator additions), then the directory named by CLAUDE_CONFIG_DIR
-    when set (it holds the OAuth credentials and may live outside `~`).
+    when set (it holds the OAuth credentials and may live outside `~`), then the operator
+    config file.
     Only Read rules: Claude Code applies them to Grep and Glob as well, whereas
     `Grep(...)` / `Glob(...)` deny rules have no effect. Order is kept, duplicates dropped.
     """
     config_dir = env.get("CLAUDE_CONFIG_DIR", "").strip()
-    # `//` means the filesystem root; strip the dir's own leading slash to avoid `///`.
+    # `//` means the filesystem root; strip the path's own leading slash to avoid `///`.
     extra = (f"//{config_dir.lstrip('/')}/**",) if config_dir else ()
-    patterns = (*DEFAULT_DENY_PATHS, *config.deny_paths, *extra)
+    operator = os.path.abspath(operator_file(env))
+    patterns = (*DEFAULT_DENY_PATHS, *config.deny_paths, *extra, f"//{operator.lstrip('/')}")
     rules = tuple(f"Read({pattern})" for pattern in patterns)
     return tuple(dict.fromkeys(rules))
 

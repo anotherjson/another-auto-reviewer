@@ -54,11 +54,11 @@ say where it goes. Do not set both.
 
 ## Tune it
 
-Drop [`templates/aar.toml`](templates/aar.toml) in the repository root to set severity
-and confidence thresholds, path excludes and extra review instructions. Model, budget and
-tool choices are operator settings and come from the environment: see
-[docs/configuration.md](docs/configuration.md). Security notes are in
-[docs/security.md](docs/security.md).
+The defaults need no configuration. To tune noise, drop [`templates/aar.toml`](templates/aar.toml)
+at the repository root. To set everything, model and budget included, pass a config file
+with `--config`, `AAR_CONFIG_FILE` or the action's `config` input; the webhook service
+reads `/etc/aar/aar.toml`. Details in [docs/configuration.md](docs/configuration.md),
+security notes in [docs/security.md](docs/security.md).
 
 ## Develop
 

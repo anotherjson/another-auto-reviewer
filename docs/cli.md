@@ -25,5 +25,5 @@ configuration; `3` from `aar work --once` when the queue is empty.
 | `aar init --hook <bare repo>` | Install a post-receive hook |
 | `aar hook post-receive` | What the hook runs; reads ref updates on stdin |
 
-Configuration is read from `aar.toml` in the repository and `AAR_*` variables; see
-[configuration.md](configuration.md).
+Configuration comes from `--config PATH` (or `AAR_CONFIG_FILE`), `aar.toml` at the
+checkout root and `AAR_*` variables; see [configuration.md](configuration.md).
