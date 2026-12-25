@@ -1,6 +1,6 @@
 # Runtime image: git + uv + Claude Code CLI + aar, running as a non-root user.
 # node:24-bookworm-slim, pinned by digest (Dependabot bumps it).
-FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS base
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS base
 ARG CLAUDE_CODE_VERSION=latest
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates curl \
