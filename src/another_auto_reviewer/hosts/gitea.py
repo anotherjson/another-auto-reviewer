@@ -1,15 +1,15 @@
-"""Publish a Review to a Gitea, Forgejo or Codeberg pull request."""
+"""Gitea, Forgejo and Codeberg: the spec, its inline-comment payload, and how it lists
+review comments."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from typing import Any
 
 import httpx
 
-from ..model import Existing, Finding, PublishResult, Review
-from ..tool.render import SUMMARY_MARKER, existing_from_comments, render_inline_body, render_summary
-from .base import PullRequestRef
+from ..model import Finding
+from ..tool.render import render_inline_body
+from . import base
 
 
 def inline_comment_payload(f: Finding) -> dict[str, Any]:
@@ -20,91 +20,38 @@ def inline_comment_payload(f: Finding) -> dict[str, Any]:
     return {"path": f.path, "body": render_inline_body(f), line_key: f.start_line, **extra}
 
 
-def review_payload(review: Review) -> dict[str, Any]:
-    return {
-        "commit_id": review.head,
-        "event": "COMMENT",
-        "body": "",
-        "comments": [inline_comment_payload(f) for f in review.inline],
-    }
-
-
-class GiteaSink:
-    def __init__(self, pr: PullRequestRef, token: str, client: httpx.Client | None = None) -> None:
-        self._pr = pr
-        self._client = client or httpx.Client(
-            base_url=pr.api_url.rstrip("/"),
-            headers={
-                "Authorization": f"token {token}",
-                "Accept": "application/json",
-                "User-Agent": "another-auto-reviewer",
-            },
-            timeout=30.0,
+def review_comments(
+    client: httpx.Client, spec: base.HostSpec, pr: base.PullRequestRef
+) -> list[dict[str, Any]]:
+    """Gitea nests inline comments under each review, so list reviews, then their comments."""
+    n = pr.number
+    reviews = base.paginate(client, spec, base.repo_path(pr, f"pulls/{n}/reviews"))
+    return [
+        c
+        for r in reviews
+        if r.get("comments_count", 1)
+        for c in base.paginate(
+            client, spec, base.repo_path(pr, f"pulls/{n}/reviews/{r['id']}/comments")
         )
+    ]
 
-    def _repo_path(self, suffix: str) -> str:
-        return f"/repos/{self._pr.owner}/{self._pr.repo}/{suffix}"
 
-    def _paginate(self, path: str) -> Iterator[dict[str, Any]]:
-        page = 1
-        while True:
-            resp = self._client.get(path, params={"limit": 50, "page": page})
-            resp.raise_for_status()
-            items = resp.json() or []
-            yield from items
-            if len(items) < 50:
-                return
-            page += 1
+GITEA = base.HostSpec(
+    name="gitea",
+    display_name="Gitea",
+    auth_scheme="token",
+    headers=(("Accept", "application/json"),),
+    page_param="limit",
+    page_size=50,
+    existing_line_key="position",
+    inline_payload=inline_comment_payload,
+    review_comments=review_comments,
+    place_singly_on_422=False,
+    token_vars=("GITEA_TOKEN", "FORGEJO_TOKEN", "GITHUB_TOKEN"),
+)
 
-    def existing(self) -> Existing:
-        n = self._pr.number
-        reviews = self._paginate(self._repo_path(f"pulls/{n}/reviews"))
-        comments = [
-            c
-            for r in reviews
-            if r.get("comments_count", 1)
-            for c in self._paginate(self._repo_path(f"pulls/{n}/reviews/{r['id']}/comments"))
-        ]
-        return existing_from_comments(comments, line_key="position")
 
-    def _previous_summary_id(self) -> int | None:
-        comments = self._paginate(self._repo_path(f"issues/{self._pr.number}/comments"))
-        return next((c["id"] for c in comments if SUMMARY_MARKER in (c.get("body") or "")), None)
-
-    def _post_review(self, review: Review) -> int:
-        if not review.inline:
-            return 0
-        resp = self._client.post(
-            self._repo_path(f"pulls/{self._pr.number}/reviews"), json=review_payload(review)
-        )
-        resp.raise_for_status()
-        return len(review.inline)
-
-    def _upsert_summary(self, body: str) -> str:
-        prev = self._previous_summary_id()
-        if prev is None:
-            resp = self._client.post(
-                self._repo_path(f"issues/{self._pr.number}/comments"), json={"body": body}
-            )
-        else:
-            resp = self._client.patch(
-                self._repo_path(f"issues/comments/{prev}"), json={"body": body}
-            )
-        resp.raise_for_status()
-        return resp.json().get("html_url", "")
-
-    def publish(self, review: Review) -> PublishResult:
-        try:
-            posted = self._post_review(review)
-            url = self._upsert_summary(render_summary(review))
-        except httpx.HTTPStatusError as exc:
-            return PublishResult(
-                ok=False,
-                message=f"Gitea API {exc.response.status_code} on {exc.request.url.path}: "
-                f"{exc.response.text[:300]}",
-            )
-        except httpx.HTTPError as exc:
-            return PublishResult(ok=False, message=f"Gitea API error: {exc}")
-        return PublishResult(
-            ok=True, message=f"posted {posted} inline comments and summary", url=url
-        )
+def GiteaSink(
+    pr: base.PullRequestRef, token: str, client: httpx.Client | None = None
+) -> base.ForgeSink:
+    return base.ForgeSink(GITEA, pr, base.client_for(GITEA, pr.api_url, token, client))

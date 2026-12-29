@@ -1,10 +1,12 @@
+"""Reviewdog output: the review as rdjsonl on stdout or in a file."""
+
 from __future__ import annotations
 
 from pathlib import Path
 
 from ..model import Existing, PublishResult, Review
 from ..tool.render import render_rdjsonl
-from .local import _emit
+from .local import write_output
 
 
 class RdjsonlSink:
@@ -15,4 +17,4 @@ class RdjsonlSink:
         return Existing()
 
     def publish(self, review: Review) -> PublishResult:
-        return _emit(render_rdjsonl(review), self._path)
+        return write_output(render_rdjsonl(review), self._path)

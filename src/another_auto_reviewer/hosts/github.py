@@ -1,23 +1,22 @@
-"""Publish a Review to a GitHub pull request: inline review comments plus one
-summary comment that is edited in place on later runs."""
+"""GitHub: the spec, its inline-comment payload, and how it lists review comments."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from functools import partial
 from typing import Any
 
 import httpx
 
-from ..model import Existing, Finding, PublishResult, Review
-from ..tool.render import SUMMARY_MARKER, existing_from_comments, render_inline_body, render_summary
-from .base import PullRequestRef
+from ..model import Finding
+from ..tool.render import render_inline_body
+from . import base
 
 _SIDE = {"new": "RIGHT", "old": "LEFT"}
 
 
 def inline_comment_payload(f: Finding) -> dict[str, Any]:
     """Pure: one entry of the `comments` array for the create-review endpoint."""
-    base = {
+    head = {
         "path": f.path,
         "body": render_inline_body(f),
         "line": f.end_line,
@@ -28,113 +27,34 @@ def inline_comment_payload(f: Finding) -> dict[str, Any]:
         if f.start_line != f.end_line
         else {}
     )
-    return {**base, **multi}
+    return {**head, **multi}
 
 
-def review_payload(review: Review) -> dict[str, Any]:
-    return {
-        "commit_id": review.head,
-        "event": "COMMENT",
-        "body": "",
-        "comments": [inline_comment_payload(f) for f in review.inline],
-    }
+def review_comments(
+    client: httpx.Client, spec: base.HostSpec, pr: base.PullRequestRef
+) -> list[dict[str, Any]]:
+    """GitHub lists every inline comment of a pull request from one endpoint."""
+    return list(base.paginate(client, spec, base.repo_path(pr, f"pulls/{pr.number}/comments")))
 
 
-class GitHubSink:
-    def __init__(self, pr: PullRequestRef, token: str, client: httpx.Client | None = None) -> None:
-        self._pr = pr
-        self._client = client or httpx.Client(
-            base_url=pr.api_url.rstrip("/"),
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": "2022-11-28",
-                "User-Agent": "another-auto-reviewer",
-            },
-            timeout=30.0,
-        )
+GITHUB = base.HostSpec(
+    name="github",
+    display_name="GitHub",
+    auth_scheme="Bearer",
+    headers=(("Accept", "application/vnd.github+json"), ("X-GitHub-Api-Version", "2022-11-28")),
+    page_param="per_page",
+    page_size=100,
+    existing_line_key="line",
+    inline_payload=inline_comment_payload,
+    review_comments=review_comments,
+    place_singly_on_422=True,
+    token_vars=("GITHUB_TOKEN", "GH_TOKEN"),
+)
 
-    # -- reads --------------------------------------------------------------
+review_payload = partial(base.review_payload, GITHUB)
 
-    def _paginate(self, path: str) -> Iterator[dict[str, Any]]:
-        page = 1
-        while True:
-            resp = self._client.get(path, params={"per_page": 100, "page": page})
-            resp.raise_for_status()
-            items = resp.json()
-            yield from items
-            if len(items) < 100:
-                return
-            page += 1
 
-    def _repo_path(self, suffix: str) -> str:
-        return f"/repos/{self._pr.owner}/{self._pr.repo}/{suffix}"
-
-    def existing(self) -> Existing:
-        comments = self._paginate(self._repo_path(f"pulls/{self._pr.number}/comments"))
-        return existing_from_comments(list(comments), line_key="line")
-
-    def _previous_summary_id(self) -> int | None:
-        comments = self._paginate(self._repo_path(f"issues/{self._pr.number}/comments"))
-        return next((c["id"] for c in comments if SUMMARY_MARKER in (c.get("body") or "")), None)
-
-    # -- writes -------------------------------------------------------------
-
-    def _post_review(self, review: Review) -> tuple[int, list[str]]:
-        """Create the review; on a 422 (a comment the API will not place) fall back to
-        posting comments one at a time and report the ones that failed."""
-        if not review.inline:
-            return 0, []
-        resp = self._client.post(
-            self._repo_path(f"pulls/{self._pr.number}/reviews"), json=review_payload(review)
-        )
-        if resp.status_code != 422:
-            resp.raise_for_status()
-            return len(review.inline), []
-        failed: list[str] = []
-        posted = 0
-        for f in review.inline:
-            single = {**inline_comment_payload(f), "commit_id": review.head}
-            r = self._client.post(self._repo_path(f"pulls/{self._pr.number}/comments"), json=single)
-            if r.status_code == 422:
-                failed.append(f.title)
-            else:
-                r.raise_for_status()
-                posted += 1
-        return posted, failed
-
-    def _upsert_summary(self, body: str) -> str:
-        prev = self._previous_summary_id()
-        if prev is None:
-            resp = self._client.post(
-                self._repo_path(f"issues/{self._pr.number}/comments"), json={"body": body}
-            )
-        else:
-            resp = self._client.patch(
-                self._repo_path(f"issues/comments/{prev}"), json={"body": body}
-            )
-        resp.raise_for_status()
-        return resp.json().get("html_url", "")
-
-    def publish(self, review: Review) -> PublishResult:
-        try:
-            posted, failed = self._post_review(review)
-            note = (
-                "\n\n<sub>Could not place inline: " + ", ".join(failed) + "</sub>\n"
-                if failed
-                else ""
-            )
-            url = self._upsert_summary(
-                render_summary(review).replace(SUMMARY_MARKER, note + SUMMARY_MARKER)
-            )
-        except httpx.HTTPStatusError as exc:
-            return PublishResult(
-                ok=False,
-                message=f"GitHub API {exc.response.status_code} on {exc.request.url.path}: "
-                f"{exc.response.text[:300]}",
-            )
-        except httpx.HTTPError as exc:
-            return PublishResult(ok=False, message=f"GitHub API error: {exc}")
-        return PublishResult(
-            ok=True, message=f"posted {posted} inline comments and summary", url=url
-        )
+def GitHubSink(
+    pr: base.PullRequestRef, token: str, client: httpx.Client | None = None
+) -> base.ForgeSink:
+    return base.ForgeSink(GITHUB, pr, base.client_for(GITHUB, pr.api_url, token, client))

@@ -1,3 +1,5 @@
+"""Local output: the rendered review as markdown on stdout or in a file."""
+
 from __future__ import annotations
 
 import sys
@@ -7,7 +9,8 @@ from ..model import Existing, PublishResult, Review
 from ..tool.render import render_markdown
 
 
-def _emit(text: str, path: Path | None) -> PublishResult:
+def write_output(text: str, path: Path | None) -> PublishResult:
+    """Write rendered output to `path`, creating its folder, or to stdout when None."""
     if path is None:
         sys.stdout.write(text)
         return PublishResult(ok=True, message="written to stdout")
@@ -24,4 +27,4 @@ class MarkdownSink:
         return Existing()
 
     def publish(self, review: Review) -> PublishResult:
-        return _emit(render_markdown(review), self._path)
+        return write_output(render_markdown(review), self._path)
