@@ -10,7 +10,6 @@ import httpx
 from ..model import Finding
 from ..tool.render import render_inline_body
 from . import base
-from .base import ForgeSink, HostSpec, PullRequestRef
 
 _SIDE = {"new": "RIGHT", "old": "LEFT"}
 
@@ -32,17 +31,17 @@ def inline_comment_payload(f: Finding) -> dict[str, Any]:
 
 
 def review_comments(
-    client: httpx.Client, spec: HostSpec, pr: PullRequestRef
+    client: httpx.Client, spec: base.HostSpec, pr: base.PullRequestRef
 ) -> list[dict[str, Any]]:
     """GitHub lists every inline comment of a pull request from one endpoint."""
     return list(base.paginate(client, spec, base.repo_path(pr, f"pulls/{pr.number}/comments")))
 
 
-GITHUB = HostSpec(
+GITHUB = base.HostSpec(
     name="github",
     display_name="GitHub",
     auth_scheme="Bearer",
-    headers={"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+    headers=(("Accept", "application/vnd.github+json"), ("X-GitHub-Api-Version", "2022-11-28")),
     page_param="per_page",
     page_size=100,
     existing_line_key="line",
@@ -55,5 +54,7 @@ GITHUB = HostSpec(
 review_payload = partial(base.review_payload, GITHUB)
 
 
-def GitHubSink(pr: PullRequestRef, token: str, client: httpx.Client | None = None) -> ForgeSink:
-    return ForgeSink(GITHUB, pr, base.client_for(GITHUB, pr.api_url, token, client))
+def GitHubSink(
+    pr: base.PullRequestRef, token: str, client: httpx.Client | None = None
+) -> base.ForgeSink:
+    return base.ForgeSink(GITHUB, pr, base.client_for(GITHUB, pr.api_url, token, client))

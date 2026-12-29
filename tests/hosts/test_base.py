@@ -42,23 +42,33 @@ def test_every_forge_kind_has_a_spec_of_the_same_name():
     assert all(spec.name == kind for kind, spec in SPECS.items())
 
 
+@pytest.mark.parametrize("spec", [GITHUB, GITEA], ids=["github", "gitea"])
+def test_specs_are_immutable_values(spec: HostSpec):
+    assert hash(spec)
+    with pytest.raises(TypeError):
+        spec.headers[0] = ("Accept", "text/plain")  # type: ignore[index]
+
+
 @pytest.mark.parametrize("kind", get_args(ForgeKind))
 def test_forge_sink_binds_the_spec_for_the_forge(kind):
-    client = httpx.Client(base_url="https://forge.example/api")
-    sink = forge_sink(pr_on(kind), "t", client=client)
-    assert isinstance(sink, ForgeSink)
-    assert sink.spec is SPECS[kind] and sink.pr.forge == kind and sink.client is client
+    with httpx.Client(base_url="https://forge.example/api") as client:
+        sink = forge_sink(pr_on(kind), "t", client=client)
+        assert isinstance(sink, ForgeSink)
+        assert sink.spec is SPECS[kind] and sink.pr.forge == kind and sink.client is client
 
 
 def test_client_for_sets_auth_scheme_and_fixed_headers():
-    gh = client_for(GITHUB, "https://api.github.com/", "tok")
-    assert gh.headers["Authorization"] == "Bearer tok"
-    assert gh.headers["X-GitHub-Api-Version"] == "2022-11-28"
-    assert gh.headers["User-Agent"] == "another-auto-reviewer"
-    assert str(gh.base_url).rstrip("/") == "https://api.github.com"
-    gt = client_for(GITEA, "https://codeberg.org/api/v1", "tok")
-    assert gt.headers["Authorization"] == "token tok"
-    assert gt.headers["Accept"] == "application/json"
+    with client_for(GITHUB, "https://api.github.com/", "tok") as gh:
+        assert gh.headers["Authorization"] == "Bearer tok"
+        assert gh.headers["Accept"] == "application/vnd.github+json"
+        assert gh.headers["X-GitHub-Api-Version"] == "2022-11-28"
+        assert gh.headers["User-Agent"] == "another-auto-reviewer"
+        assert str(gh.base_url).rstrip("/") == "https://api.github.com"
+        assert gh.timeout == httpx.Timeout(30.0)
+    with client_for(GITEA, "https://codeberg.org/api/v1", "tok") as gt:
+        assert gt.headers["Authorization"] == "token tok"
+        assert gt.headers["Accept"] == "application/json"
+        assert gt.timeout == httpx.Timeout(30.0)
 
 
 @pytest.mark.parametrize(
@@ -86,16 +96,16 @@ def test_paginate_stops_on_a_short_page(spec: HostSpec):
         size = spec.page_size if page == 1 else spec.page_size - 1
         return httpx.Response(200, json=[{"id": page * 1000 + i} for i in range(size)])
 
-    client = httpx.Client(transport=httpx.MockTransport(handler), base_url="https://x.test")
-    items = list(paginate(client, spec, "/repos/a/b/issues/1/comments"))
+    with httpx.Client(transport=httpx.MockTransport(handler), base_url="https://x.test") as client:
+        items = list(paginate(client, spec, "/repos/a/b/issues/1/comments"))
     assert len(items) == 2 * spec.page_size - 1
     assert [p["page"] for p in pages] == ["1", "2"]
     assert all(p[spec.page_param] == str(spec.page_size) for p in pages)
 
 
 def test_paginate_treats_null_body_as_empty():
-    client = httpx.Client(
+    with httpx.Client(
         transport=httpx.MockTransport(lambda _r: httpx.Response(200, content=b"null")),
         base_url="https://x.test",
-    )
-    assert list(paginate(client, GITEA, "/repos/a/b/pulls/1/reviews")) == []
+    ) as client:
+        assert list(paginate(client, GITEA, "/repos/a/b/pulls/1/reviews")) == []

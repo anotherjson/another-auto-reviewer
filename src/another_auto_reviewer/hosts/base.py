@@ -67,7 +67,8 @@ class HostSpec:
     display_name: human name for error messages ("GitHub API 403 on ...").
     auth_scheme: the word before the token in the Authorization header. GitHub takes
         "Bearer"; Gitea and Forgejo take "token".
-    headers: fixed extra request headers. GitHub wants its vendor Accept type and an
+    headers: fixed extra request headers as (name, value) pairs, so the spec stays
+        hashable. GitHub wants its vendor Accept type and an
         X-GitHub-Api-Version; Gitea only wants plain JSON.
     page_param: the page-size query parameter. GitHub names it "per_page", Gitea
         "limit". Both use "page" for the page number.
@@ -90,7 +91,7 @@ class HostSpec:
     name: ForgeKind
     display_name: str
     auth_scheme: str
-    headers: Mapping[str, str]
+    headers: tuple[tuple[str, str], ...]
     page_param: str
     page_size: int
     existing_line_key: str
@@ -137,7 +138,7 @@ def client_for(
         base_url=api_url.rstrip("/"),
         headers={
             "Authorization": f"{spec.auth_scheme} {token}",
-            **spec.headers,
+            **dict(spec.headers),
             "User-Agent": USER_AGENT,
         },
         timeout=HTTP_TIMEOUT_SECONDS,
