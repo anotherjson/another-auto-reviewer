@@ -182,6 +182,17 @@ def clone_or_fetch_mirror(clone_url: str, dest: Path, token: str | None = None) 
     return dest
 
 
+def fetch_and_checkout(
+    repo_dir: Path, commits: tuple[str, ...], head: str, token: str | None = None
+) -> None:
+    """Make the listed commits available in a shallow clone and check out `head` detached,
+    so the working tree matches the 'new' side of the diff. The token is needed on private
+    repositories when the checkout step did not persist credentials."""
+    with token_env(token) as env:
+        run_git(repo_dir, "fetch", "--no-tags", "--depth=1", "origin", *commits, env=env)
+    run_git(repo_dir, "checkout", "--detach", "--quiet", head)
+
+
 def ensure_merge_base(repo_dir: Path, base: str, head: str, depths=(50, 500, 0)) -> str:
     """In a shallow checkout, deepen until the merge base is reachable. depth 0 = full."""
     for depth in depths:

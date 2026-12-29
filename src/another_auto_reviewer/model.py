@@ -1,4 +1,4 @@
-"""Immutable data model shared by triggers, engine, policy and sinks."""
+"""Immutable data model shared by hosts, engine and policy."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ class Frozen(BaseModel):
 
 
 class Finding(Frozen):
-    """One review finding, as produced by the engine and consumed by sinks."""
+    """One review finding, as produced by the engine and consumed by hosts."""
 
     path: str = Field(description="Path of the file relative to the repository root")
     start_line: int = Field(ge=1, description="First line of the finding")

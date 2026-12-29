@@ -1,8 +1,10 @@
-"""The shared forge client: spec selection, payload building, pagination, client setup."""
+"""The shared forge client: the one payload parser, the skip predicate, the host check,
+spec selection, payload building, pagination, client setup."""
 
 from __future__ import annotations
 
-from typing import get_args
+import json
+from typing import Any, get_args
 
 import httpx
 import pytest
@@ -11,16 +13,31 @@ from another_auto_reviewer.hosts import SPECS, forge_sink
 from another_auto_reviewer.hosts.base import (
     ForgeKind,
     ForgeSink,
+    HostError,
     HostSpec,
     PullRequestRef,
     client_for,
+    fetch_pull_request,
     paginate,
+    parse_pr_spec,
+    pull_request_from_payload,
     review_payload,
+    skip_reason,
+    token_from_env,
+    url_on_host,
 )
 from another_auto_reviewer.hosts.gitea import GITEA
 from another_auto_reviewer.hosts.github import GITHUB
+from another_auto_reviewer.tool.engine.claude_code import _FORGE_SECRET_VARS
 from another_auto_reviewer.tool.policy import apply_policy
-from tests.conftest import finding, result_of
+from tests.conftest import FIXTURES, finding, result_of
+
+GITHUB_API = "https://api.github.com"
+GITEA_API = "https://codeberg.org/api/v1"
+
+
+def load_event(name: str) -> dict[str, Any]:
+    return json.loads((FIXTURES / f"{name}_pull_request_event.json").read_text())
 
 
 def pr_on(forge: ForgeKind) -> PullRequestRef:
@@ -109,3 +126,177 @@ def test_paginate_treats_null_body_as_empty():
         base_url="https://x.test",
     ) as client:
         assert list(paginate(client, GITEA, "/repos/a/b/pulls/1/reviews")) == []
+
+
+# -- the one payload parser ------------------------------------------------------
+
+
+def test_parses_the_github_event_payload():
+    pr = pull_request_from_payload(load_event("github"), "github", GITHUB_API)
+    assert (pr.forge, pr.api_url) == ("github", GITHUB_API)
+    assert (pr.owner, pr.repo, pr.number) == ("acme", "shop", 7)
+    assert pr.base_sha.startswith("1111") and pr.head_sha.startswith("2222")
+    assert (pr.base_ref, pr.head_ref) == ("main", "feat/discount")
+    assert not pr.from_fork and not pr.draft
+    assert pr.html_url == "https://github.com/acme/shop/pull/7"
+    assert pr.context.startswith("Title: Add discount helper")
+
+
+def test_parses_the_gitea_event_payload():
+    pr = pull_request_from_payload(load_event("gitea"), "gitea", GITEA_API)
+    assert (pr.forge, pr.api_url) == ("gitea", GITEA_API)
+    assert (pr.owner, pr.repo, pr.number) == ("acme", "shop", 3)
+    assert pr.base_sha == "a" * 40 and pr.head_sha == "b" * 40
+    assert pr.head_ref == "refactor" and not pr.from_fork and not pr.draft
+    assert pr.context == "Title: Refactor billing\n\nMoves discount logic."
+
+
+@pytest.mark.parametrize("name", ["github", "gitea"])
+def test_a_differing_head_repository_is_a_fork(name):
+    event = load_event(name)
+    event["pull_request"]["head"]["repo"]["full_name"] = "someone/shop"
+    assert pull_request_from_payload(event, name, "x").from_fork
+
+
+@pytest.mark.parametrize("name", ["github", "gitea"])
+def test_a_deleted_head_repository_is_a_fork(name):
+    event = load_event(name)
+    event["pull_request"]["head"]["repo"] = None
+    assert pull_request_from_payload(event, name, "x").from_fork
+
+
+def test_fork_check_falls_back_to_the_repository_name_without_a_base_repo():
+    event = load_event("gitea")
+    del event["pull_request"]["base"]["repo"]
+    assert not pull_request_from_payload(event, "gitea", "x").from_fork
+    event["pull_request"]["head"]["repo"]["full_name"] = "someone/shop"
+    assert pull_request_from_payload(event, "gitea", "x").from_fork
+
+
+def test_fork_check_prefers_the_base_repository_name():
+    # An API object wrapped by fetch_pull_request names the repository the caller asked
+    # for; when the PR says its base lives elsewhere, that is what the head is compared to.
+    event = load_event("gitea")
+    event["pull_request"]["base"]["repo"]["full_name"] = "upstream/shop"
+    event["pull_request"]["head"]["repo"]["full_name"] = "upstream/shop"
+    assert not pull_request_from_payload(event, "gitea", "x").from_fork
+
+
+def test_payload_without_a_pull_request_is_an_error():
+    with pytest.raises(HostError):
+        pull_request_from_payload({"repository": {"full_name": "a/b"}}, "github", "x")
+    with pytest.raises(HostError):
+        pull_request_from_payload({"action": "opened", "pull_request": None}, "gitea", "x")
+
+
+def test_skip_reason():
+    pr = pull_request_from_payload(load_event("github"), "github", GITHUB_API)
+    assert skip_reason(pr) is None
+    assert skip_reason(pr.model_copy(update={"from_fork": True})) == "fork"
+    assert skip_reason(pr.model_copy(update={"draft": True})) == "draft"
+    assert skip_reason(pr.model_copy(update={"from_fork": True, "draft": True})) == "fork"
+
+
+def test_parse_pr_spec():
+    assert parse_pr_spec("acme/shop#12") == ("acme", "shop", 12)
+    with pytest.raises(HostError):
+        parse_pr_spec("nonsense")
+    with pytest.raises(HostError):
+        parse_pr_spec("acme/shop#twelve")
+
+
+# -- the host check -----------------------------------------------------------------
+
+
+def test_url_on_host_compares_scheme_host_and_port():
+    forge = "https://codeberg.org"
+    clone = "https://codeberg.org/acme/shop.git"
+    assert url_on_host(clone, forge)
+    assert url_on_host(clone, "https://CODEBERG.org/")
+    assert not url_on_host(clone, "https://example.org")
+    assert not url_on_host(clone, "")
+    assert not url_on_host(clone, "codeberg.org")
+    # A signed payload may still carry a downgraded or foreign URL.
+    assert not url_on_host("http://codeberg.org/acme/shop.git", forge)
+    assert not url_on_host("https://evil.example/api/v1", forge)
+    # Same host on another port is another server; an explicit default port is the same one.
+    assert not url_on_host("https://codeberg.org:8443/acme/shop.git", forge)
+    assert url_on_host("https://codeberg.org:443/acme/shop.git", forge)
+    assert not url_on_host(clone, "https://codeberg.org:8443")
+    assert not url_on_host(clone, "https://codeberg.org:notaport")
+
+
+def test_url_on_host_tolerates_http_only_for_an_http_forge():
+    local = "http://127.0.0.1:3999/acme/shop.git"
+    assert url_on_host(local, "http://127.0.0.1:3999")
+    assert not url_on_host(local, "https://127.0.0.1:3999")
+    assert not url_on_host(local, "http://127.0.0.1:3000")
+
+
+# -- credentials ---------------------------------------------------------------------
+
+
+def test_token_from_env_follows_the_spec_order_and_skips_empty_values():
+    assert token_from_env(GITHUB, {"GITHUB_TOKEN": "gh", "GH_TOKEN": "cli"}) == "gh"
+    assert token_from_env(GITHUB, {"GITHUB_TOKEN": "", "GH_TOKEN": "cli"}) == "cli"
+    assert token_from_env(GITHUB, {"GITEA_TOKEN": "x"}) == ""
+    assert token_from_env(GITEA, {"GITEA_TOKEN": "g", "GITHUB_TOKEN": "gh"}) == "g"
+    assert token_from_env(GITEA, {"FORGEJO_TOKEN": "f"}) == "f"
+    # Gitea and Forgejo Actions expose the job token as GITHUB_TOKEN.
+    assert token_from_env(GITEA, {"GITHUB_TOKEN": "gh"}) == "gh"
+    assert token_from_env(GITEA, {}) == ""
+
+
+@pytest.mark.parametrize("spec", list(SPECS.values()), ids=list(SPECS))
+def test_every_token_variable_is_scrubbed_from_the_engine_environment(spec: HostSpec):
+    # Ruling (e): the engine's scrub list is a fixed security list that may not import
+    # hosts, so it must cover every variable a spec may read a token from.
+    assert set(spec.token_vars) <= set(_FORGE_SECRET_VARS)
+
+
+# -- fetching a pull request ---------------------------------------------------------
+
+
+def pr_api_object(head_repo: dict[str, str] | None) -> dict[str, Any]:
+    return {
+        "number": 1,
+        "title": "t",
+        "body": "",
+        "draft": False,
+        "html_url": "",
+        "base": {"ref": "main", "sha": "a" * 40, "repo": {"full_name": "acme/shop"}},
+        "head": {"ref": "f", "sha": "b" * 40, "repo": head_repo},
+    }
+
+
+@pytest.mark.parametrize(
+    ("spec", "api"), [(GITHUB, GITHUB_API), (GITEA, GITEA_API)], ids=["github", "gitea"]
+)
+def test_fetch_pull_request_builds_the_ref_from_the_api_object(spec: HostSpec, api: str):
+    paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(200, json=pr_api_object({"full_name": "acme/shop"}))
+
+    with httpx.Client(transport=httpx.MockTransport(handler), base_url=api) as client:
+        pr = fetch_pull_request(client, spec, "acme", "shop", 1)
+    assert paths == [httpx.URL(api).path.rstrip("/") + "/repos/acme/shop/pulls/1"]
+    assert (pr.forge, pr.api_url) == (spec.name, api)
+    assert (pr.owner, pr.repo, pr.number) == ("acme", "shop", 1)
+    assert pr.head_sha == "b" * 40 and not pr.from_fork
+
+
+def test_fetch_pull_request_treats_a_null_head_repo_as_a_fork():
+    transport = httpx.MockTransport(lambda _r: httpx.Response(200, json=pr_api_object(None)))
+    with httpx.Client(transport=transport, base_url=GITEA_API) as client:
+        assert fetch_pull_request(client, GITEA, "acme", "shop", 1).from_fork
+
+
+def test_fetch_pull_request_raises_on_http_errors():
+    transport = httpx.MockTransport(lambda _r: httpx.Response(404, json={"message": "no"}))
+    with (
+        httpx.Client(transport=transport, base_url=GITHUB_API) as client,
+        pytest.raises(httpx.HTTPStatusError),
+    ):
+        fetch_pull_request(client, GITHUB, "acme", "shop", 1)

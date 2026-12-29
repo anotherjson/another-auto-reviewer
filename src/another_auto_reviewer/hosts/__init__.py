@@ -7,7 +7,7 @@ from pathlib import Path
 
 import httpx
 
-from .base import ForgeKind, ForgeSink, HostSpec, PullRequestRef, Sink, client_for
+from .base import ForgeKind, ForgeSink, HostError, HostSpec, PullRequestRef, Sink, client_for
 from .gitea import GITEA
 from .github import GITHUB
 from .local import MarkdownSink
@@ -30,6 +30,7 @@ def forge_sink(pr: PullRequestRef, token: str, client: httpx.Client | None = Non
 __all__ = [
     "SPECS",
     "ForgeSink",
+    "HostError",
     "HostSpec",
     "MarkdownSink",
     "RdjsonlSink",

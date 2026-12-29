@@ -1,10 +1,11 @@
 """Shared forge client: functions over a frozen `HostSpec` (decision 11).
 
 `HostSpec` holds exactly what differs between GitHub and the Gitea family. Everything
-else about talking to a forge (pagination, listing what we already posted, the summary
-comment edited in place, the review post and its error mapping) is written once here and
-takes the spec as a parameter. `ForgeSink` binds a spec, a pull request and an HTTP
-client into the `Sink` protocol the tool calls.
+else about talking to a forge (parsing a pull request payload, fetching a pull request,
+pagination, listing what we already posted, the summary comment edited in place, the
+review post and its error mapping) is written once here and takes the spec as a
+parameter. `ForgeSink` binds a spec, a pull request and an HTTP client into the `Sink`
+protocol the tool calls.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
+from urllib.parse import urlparse
 
 import httpx
 
@@ -21,6 +23,11 @@ from ..tool.render import SUMMARY_MARKER, existing_from_comments, render_summary
 USER_AGENT = "another-auto-reviewer"
 HTTP_TIMEOUT_SECONDS = 30.0
 ERROR_EXCERPT_CHARS = 300
+
+
+class HostError(RuntimeError):
+    """A host's input could not be understood: a payload without a pull request, a
+    missing Actions variable, a malformed `--pr` spec."""
 
 
 class Sink(Protocol):
@@ -56,7 +63,7 @@ class PullRequestRef(Frozen):
 
     @property
     def context(self) -> str:
-        return f"Title: {self.title}\n\n{self.body}".strip()
+        return pr_context(self)
 
 
 @dataclass(frozen=True)
@@ -104,6 +111,98 @@ class HostSpec:
 # -- pure -----------------------------------------------------------------------
 
 
+def pull_request_from_payload(
+    payload: Mapping[str, Any], forge: ForgeKind, api_url: str
+) -> PullRequestRef:
+    """Parse a `pull_request` webhook payload, or an API PR object wrapped as
+    `{"pull_request": ..., "repository": {"full_name": ...}}`. One parser for both forges.
+
+    A pull request is from a fork when its head repository is not the base repository:
+    `head.repo.full_name` is compared with `base.repo.full_name` when the payload carries
+    it, else with `repository.full_name`. A null `head.repo` (deleted fork) counts as a
+    fork: its commits are still fetchable through refs/pull/N/head, so unknown is foreign."""
+    pr = payload.get("pull_request")
+    if not pr:
+        raise HostError("event payload has no pull_request; is the workflow on pull_request?")
+    full_name = payload["repository"]["full_name"]
+    owner, repo = full_name.split("/", 1)
+    base_name = ((pr.get("base") or {}).get("repo") or {}).get("full_name") or full_name
+    head_repo = (pr.get("head") or {}).get("repo")
+    return PullRequestRef(
+        forge=forge,
+        api_url=api_url,
+        owner=owner,
+        repo=repo,
+        number=int(pr["number"]),
+        base_ref=pr["base"]["ref"],
+        base_sha=pr["base"]["sha"],
+        head_ref=pr["head"]["ref"],
+        head_sha=pr["head"]["sha"],
+        title=pr.get("title") or "",
+        body=pr.get("body") or "",
+        draft=bool(pr.get("draft")),
+        from_fork=head_repo is None or head_repo.get("full_name") != base_name,
+        html_url=pr.get("html_url") or "",
+    )
+
+
+def skip_reason(pr: PullRequestRef) -> str | None:
+    """Why this pull request must not be reviewed: "fork" (secrets must not run on foreign
+    code), "draft", or None when it may be."""
+    if pr.from_fork:
+        return "fork"
+    if pr.draft:
+        return "draft"
+    return None
+
+
+def pr_context(pr: PullRequestRef) -> str:
+    """The untrusted title and description handed to the engine as context."""
+    return f"Title: {pr.title}\n\n{pr.body}".strip()
+
+
+def parse_pr_spec(spec: str) -> tuple[str, str, int]:
+    """'owner/repo#123' -> ('owner', 'repo', 123)."""
+    try:
+        full, num = spec.rsplit("#", 1)
+        owner, repo = full.split("/", 1)
+        return owner, repo, int(num)
+    except ValueError as exc:
+        raise HostError(f"bad --pr {spec!r}; expected owner/repo#number") from exc
+
+
+def token_from_env(spec: HostSpec, env: Mapping[str, str]) -> str:
+    """The forge's token: the first non-empty of `spec.token_vars`, else ""."""
+    return next((env[name] for name in spec.token_vars if env.get(name)), "")
+
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _origin(url: str) -> tuple[str, str, int] | None:
+    """Pure: (scheme, lowercased host, effective port) or None for anything that is not a
+    well-formed http(s) URL. Default ports are filled in so `https://h` == `https://h:443`."""
+    parts = urlparse(url)
+    try:
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme not in _DEFAULT_PORTS or not parts.hostname:
+        return None
+    return parts.scheme, parts.hostname.lower(), port or _DEFAULT_PORTS[parts.scheme]
+
+
+def url_on_host(url: str, forge_url: str) -> bool:
+    """Pure: `url` points at the operator's forge, host and port, over an acceptable scheme.
+    http is tolerated only when the forge itself is configured as http (local test
+    instances). Ports count: a different port on the same host is a different server."""
+    forge, target = _origin(forge_url), _origin(url)
+    if forge is None or target is None:
+        return False
+    allowed_schemes = {"https"} | ({"http"} if forge[0] == "http" else set())
+    return target[0] in allowed_schemes and target[1:] == forge[1:]
+
+
 def repo_path(pr: PullRequestRef, suffix: str) -> str:
     return f"/repos/{pr.owner}/{pr.repo}/{suffix}"
 
@@ -143,6 +242,17 @@ def client_for(
         },
         timeout=HTTP_TIMEOUT_SECONDS,
     )
+
+
+def fetch_pull_request(
+    client: httpx.Client, spec: HostSpec, owner: str, repo: str, number: int
+) -> PullRequestRef:
+    """One pull request by number, for runs outside the forge's CI (`--pr owner/repo#N`).
+    The ref's `api_url` is the client's base URL, which `client_for` built from it."""
+    resp = client.get(f"/repos/{owner}/{repo}/pulls/{number}")
+    resp.raise_for_status()
+    wrapped = {"pull_request": resp.json(), "repository": {"full_name": f"{owner}/{repo}"}}
+    return pull_request_from_payload(wrapped, spec.name, str(client.base_url).rstrip("/"))
 
 
 def paginate(client: httpx.Client, spec: HostSpec, path: str) -> Iterator[dict[str, Any]]:
