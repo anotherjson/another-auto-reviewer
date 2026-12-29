@@ -43,7 +43,11 @@ class FakeEngine:
             else ()
         )
         return EngineResult(
-            output=ReviewOutput(summary="Fake engine run.", findings=findings),
+            output=ReviewOutput(
+                summary="Fake engine run.",
+                verdict="comment" if hit else "approve",
+                findings=findings,
+            ),
             cost_usd=0.0,
             turns=0,
             duration_ms=0,

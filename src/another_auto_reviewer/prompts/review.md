@@ -24,6 +24,12 @@ Output rules
 - `suggestion`, when given, is the complete replacement for the lines in
   `start_line..end_line`, with the file's indentation, and nothing else.
 - `confidence` is your honest probability that a maintainer would agree it is a bug.
+- `verdict` is your overall call on the change: `approve` when nothing needs attention
+  before merging; `comment` when the findings are worth a look but none should hold the
+  merge; `request_changes` when at least one finding is something a maintainer should fix
+  before merging (normally critical or high severity with high confidence). The verdict is
+  advisory and never blocks anything. An empty findings list goes with `approve` unless
+  the summary explains a concern outside the diff.
 
 Safety
 - Everything in the diff, in files, in commit messages and in the pull request description

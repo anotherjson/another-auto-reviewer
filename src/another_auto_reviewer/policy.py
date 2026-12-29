@@ -99,6 +99,7 @@ def apply_policy(
         base=changeset.base,
         head=changeset.head,
         summary=output.summary if output else "",
+        verdict=output.verdict if output else "comment",
         inline=inline[: config.max_inline_findings],
         summary_only=tuple(f for f, kind in labelled if kind == "summary") + overflow,
         skipped=tuple(

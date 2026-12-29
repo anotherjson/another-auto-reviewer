@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 Severity = Literal["critical", "high", "medium", "low", "nit"]
 Side = Literal["new", "old"]
 FileStatus = Literal["added", "modified", "deleted", "renamed", "binary"]
+Verdict = Literal["approve", "comment", "request_changes"]
 
 SEVERITY_RANK: dict[str, int] = {"critical": 4, "high": 3, "medium": 2, "low": 1, "nit": 0}
 
@@ -43,6 +44,12 @@ class ReviewOutput(Frozen):
     """The structured output requested from the engine."""
 
     summary: str = Field(description="Two or three sentences summarising the change and risks")
+    verdict: Verdict = Field(
+        description=(
+            "Advisory overall verdict: approve (nothing needs attention), comment (worth a "
+            "look, nothing blocks), or request_changes (at least one finding to fix first)"
+        )
+    )
     findings: tuple[Finding, ...] = Field(default=())
 
 
@@ -87,6 +94,7 @@ class Review(Frozen):
     base: str
     head: str
     summary: str
+    verdict: Verdict
     inline: tuple[Finding, ...]
     summary_only: tuple[Finding, ...]
     skipped: tuple[Skipped, ...] = ()

@@ -116,7 +116,8 @@
         "confidence": 0.85
       }
     ],
-    "summary": "Two bugs in new billing functions: apply_discount ignores the percent-to-fraction conversion (pct=15 yields a negative total), and average crashes on an empty list."
+    "summary": "Two bugs in new billing functions: apply_discount ignores the percent-to-fraction conversion (pct=15 yields a negative total), and average crashes on an empty list.",
+    "verdict": "request_changes"
   },
   "ttft_ms": 3693,
   "type": "result",
