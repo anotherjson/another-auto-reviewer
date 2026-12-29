@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from another_auto_reviewer.config import Config
-from another_auto_reviewer.diffmap import parse_unified_diff
 from another_auto_reviewer.model import ChangeSet, EngineResult, Finding, ReviewOutput, Verdict
+from another_auto_reviewer.tool.changes import parse_unified_diff
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
