@@ -8,33 +8,11 @@ skipped on purpose: GitHub gives them no secrets.
 1. On your machine run `claude setup-token` and copy the token it prints.
 2. In the repository: **Settings → Secrets and variables → Actions → New repository
    secret**, name `CLAUDE_CODE_OAUTH_TOKEN`. (Or `ANTHROPIC_API_KEY` to bill the API.)
-3. Add `.github/workflows/review.yml`:
-
-```yaml
-name: AI review
-on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-permissions: {}
-concurrency:
-  group: aar-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-jobs:
-  review:
-    if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: anotherjson/another-auto-reviewer@main
-        with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-```
+3. Copy [`templates/github-review.yml`](../templates/github-review.yml) to
+   `.github/workflows/review.yml`. It runs on same-repository pull requests only (fork
+   and draft PRs are skipped, as are pushes by `[bot]` actors), reads the secret above,
+   and posts the review with the workflow's own `GITHUB_TOKEN`, which is why the job
+   asks for `pull-requests: write`.
 
 Open a pull request. The first review appears as a `COMMENT` review with inline comments
 and one summary comment; later pushes update the summary and add only new findings.

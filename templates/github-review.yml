@@ -1,4 +1,4 @@
-# Copy to .github/workflows/review.yml
+# Copy to .github/workflows/review.yml and pin the action below to a tag or SHA.
 #
 # Secrets: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY.
 # Advisory only: this job never fails because of review findings.
@@ -27,12 +27,12 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 1
 
-      - uses: anotherjson/another-auto-reviewer@main   # pin to a tag or SHA in real use
+      - uses: anotherjson/another-auto-reviewer@main
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           model: sonnet

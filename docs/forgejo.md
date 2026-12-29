@@ -7,28 +7,12 @@ updated on later pushes.
 
 1. Add the secret `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) under
    **Settings → Actions → Secrets**.
-2. Add `.forgejo/workflows/review.yml` (or `.gitea/workflows/review.yml`):
-
-```yaml
-name: AI review
-on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-jobs:
-  review:
-    if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: docker
-    container:
-      image: ghcr.io/anotherjson/another-auto-reviewer:latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-      - env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: aar review --sink auto
-```
+2. Copy [`templates/forgejo-review.yml`](../templates/forgejo-review.yml) to
+   `.forgejo/workflows/review.yml` (or `.gitea/workflows/review.yml`). It runs in the
+   published container image on same-repository pull requests only (fork and draft PRs
+   are skipped, as are pushes by `[bot]` actors; a draft marked ready is reviewed on forge
+   versions that emit `ready_for_review`, otherwise on its next push) and checks out with
+   `fetch-depth: 0`, which `aar` needs there to find the merge base.
 
 The runner's `GITHUB_TOKEN` posts the comments. The image is public on GHCR and is
 built from `Dockerfile` by the release workflow on each tag; `:latest` is the newest
