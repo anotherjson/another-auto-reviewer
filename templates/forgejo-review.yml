@@ -9,7 +9,11 @@ on:
 
 jobs:
   review:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # Same-repo PRs only: fork PRs receive no secrets and must not be run with them.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.draft == false &&
+      !endsWith(github.actor, '[bot]')
     runs-on: docker
     container:
       image: ghcr.io/anotherjson/another-auto-reviewer:latest   # has git, uv, claude, aar

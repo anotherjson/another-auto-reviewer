@@ -8,12 +8,12 @@ import stat
 import sys
 import threading
 from collections.abc import Mapping, Sequence
+from importlib.metadata import version as _dist_version
 from pathlib import Path
 
 import httpx
 from pydantic import ValidationError
 
-from . import __version__
 from . import queue as q
 from .config import Config, load_config
 from .engine import ClaudeCodeEngine, FakeEngine
@@ -41,7 +41,9 @@ def _log(msg: str) -> None:
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="aar", description="Advisory AI code review.")
-    p.add_argument("--version", action="version", version=f"aar {__version__}")
+    p.add_argument(
+        "--version", action="version", version=f"aar {_dist_version('another-auto-reviewer')}"
+    )
     sub = p.add_subparsers(dest="command", required=True)
 
     r = sub.add_parser("review", help="review a commit range or a pull request")
