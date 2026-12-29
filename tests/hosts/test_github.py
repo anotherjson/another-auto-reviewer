@@ -3,8 +3,15 @@ import json
 import httpx
 import pytest
 
-from another_auto_reviewer.hosts.base import PullRequestRef
-from another_auto_reviewer.hosts.github import GitHubSink, inline_comment_payload, review_payload
+from another_auto_reviewer.hosts.base import HostError, PullRequestRef
+from another_auto_reviewer.hosts.github import (
+    API_URL,
+    GitHubSink,
+    inline_comment_payload,
+    merge_base_via_api,
+    pull_request_from_actions_env,
+    review_payload,
+)
 from another_auto_reviewer.hosts.github_actions import (
     TriggerError,
     parse_pr_spec,
@@ -46,6 +53,34 @@ def test_parse_pr_spec():
     assert parse_pr_spec("acme/shop#12") == ("acme", "shop", 12)
     with pytest.raises(TriggerError):
         parse_pr_spec("nonsense")
+
+
+def test_merge_base_via_api_uses_the_compare_endpoint(pr):
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        return httpx.Response(200, json={"merge_base_commit": {"sha": "c" * 40}})
+
+    with httpx.Client(transport=httpx.MockTransport(handler), base_url=API_URL) as client:
+        assert merge_base_via_api(client, pr) == "c" * 40
+    assert seen == [f"/repos/acme/shop/compare/{pr.base_sha}...{pr.head_sha}"]
+
+
+def test_pull_request_from_actions_env_reads_the_event_file(tmp_path, event):
+    path = tmp_path / "event.json"
+    path.write_text(json.dumps(event))
+    pr = pull_request_from_actions_env({"GITHUB_EVENT_PATH": str(path)})
+    assert (pr.forge, pr.api_url, pr.number) == ("github", API_URL, 7)
+    ghe = pull_request_from_actions_env(
+        {"GITHUB_EVENT_PATH": str(path), "GITHUB_API_URL": "https://ghe.example/api/v3"}
+    )
+    assert ghe.api_url == "https://ghe.example/api/v3"
+
+
+def test_pull_request_from_actions_env_requires_the_event_path():
+    with pytest.raises(HostError):
+        pull_request_from_actions_env({})
 
 
 def test_inline_payload_single_and_multiline():
