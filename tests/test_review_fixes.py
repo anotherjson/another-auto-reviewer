@@ -8,10 +8,10 @@ import pytest
 
 from another_auto_reviewer import git
 from another_auto_reviewer.config import Config, load_config
-from another_auto_reviewer.diffmap import file_paths, parse_unified_diff, unquote_path
-from another_auto_reviewer.render import code_fence, render_inline_body, render_suggestion
-from another_auto_reviewer.triggers.github_actions import pr_from_event
-from another_auto_reviewer.triggers.webhook import job_from_pull_request
+from another_auto_reviewer.entrypoints.webhook import job_from_pull_request
+from another_auto_reviewer.hosts.github_actions import pr_from_event
+from another_auto_reviewer.tool.changes import file_paths, parse_unified_diff, unquote_path
+from another_auto_reviewer.tool.render import code_fence, render_inline_body, render_suggestion
 from tests.conftest import FIXTURES, finding
 
 
@@ -125,7 +125,7 @@ def test_unquote_and_header_split():
 
 # 11. forge API failures are advisory in the CLI
 def test_cli_swallows_forge_http_errors(monkeypatch, tmp_path: Path):
-    from another_auto_reviewer import cli
+    from another_auto_reviewer.entrypoints import cli
 
     monkeypatch.setenv("GITHUB_TOKEN", "t")
 
@@ -146,7 +146,7 @@ def test_cli_swallows_forge_http_errors(monkeypatch, tmp_path: Path):
 
 # 8b. the queue key must not collide either, and a first push reviews against a real base
 def test_dedup_key_includes_path_for_bare_repos():
-    from another_auto_reviewer.forge import ReviewJob
+    from another_auto_reviewer.entrypoints.queue import ReviewJob
 
     def job(path: str) -> ReviewJob:
         return ReviewJob(
@@ -188,7 +188,7 @@ def test_parent_or_empty_tree(tmp_path: Path):
 
 
 def test_gitea_pr_from_api_treats_null_head_repo_as_fork(monkeypatch):
-    from another_auto_reviewer.triggers import gitea_actions as gta
+    from another_auto_reviewer.hosts import gitea_actions as gta
 
     payload = {
         "title": "t",

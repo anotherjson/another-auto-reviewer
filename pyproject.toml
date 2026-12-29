@@ -15,7 +15,7 @@ dependencies = [
 server = ["starlette>=0.40", "uvicorn>=0.30"]
 
 [project.scripts]
-aar = "another_auto_reviewer.cli:main"
+aar = "another_auto_reviewer.entrypoints.cli:main"
 
 [dependency-groups]
 dev = [

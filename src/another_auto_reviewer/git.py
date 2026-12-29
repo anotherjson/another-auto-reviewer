@@ -11,8 +11,8 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
-from .diffmap import parse_unified_diff
 from .model import ChangeSet
+from .tool.changes import parse_unified_diff
 
 
 class GitError(RuntimeError):
