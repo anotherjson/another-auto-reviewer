@@ -73,13 +73,17 @@ def test_build_command_has_deny_settings(tmp_path: Path):
 
 def test_deny_rules_dedup_and_empty_env():
     defaults = tuple(f"Read({p})" for p in DEFAULT_DENY_PATHS)
-    assert deny_rules(Config(), {}) == defaults
+    operator = "Read(//etc/aar/aar.toml)"
+    assert deny_rules(Config(), {}) == (*defaults, operator)
     # Operator additions extend the built-in list; repeating a default adds nothing.
     cfg = Config(deny_paths=("//srv/**", "//etc/**"))
-    assert deny_rules(cfg, {}) == (*defaults, "Read(//srv/**)")
+    assert deny_rules(cfg, {}) == (*defaults, "Read(//srv/**)", operator)
     assert deny_rules(cfg, {"CLAUDE_CONFIG_DIR": ""}) == deny_rules(cfg, {})
     assert deny_rules(cfg, {"CLAUDE_CONFIG_DIR": "/etc"}) == deny_rules(cfg, {})
-    assert deny_rules(cfg, {"CLAUDE_CONFIG_DIR": "/opt/cc"})[-1] == "Read(//opt/cc/**)"
+    both = deny_rules(cfg, {"CLAUDE_CONFIG_DIR": "/opt/cc", "AAR_CONFIG_FILE": "/srv/aar/op.toml"})
+    assert both[-2:] == ("Read(//opt/cc/**)", "Read(//srv/aar/op.toml)")
+    relative = deny_rules(cfg, {"AAR_CONFIG_FILE": "op.toml"})[-1]
+    assert relative.startswith("Read(//") and relative.endswith("/op.toml)")
     # AAR_DENY_PATHS can only add: the defaults survive any override.
     assert set(defaults) <= set(deny_rules(Config(deny_paths=("~/.foo",)), {}))
 

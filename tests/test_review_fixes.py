@@ -15,21 +15,18 @@ from another_auto_reviewer.triggers.webhook import job_from_pull_request
 from tests.conftest import FIXTURES, finding
 
 
-# 1. repo-supplied aar.toml cannot choose what runs
-def test_repo_config_cannot_set_operator_only_fields(tmp_path: Path):
+# 1. an aar.toml found in the checkout cannot choose what runs; a file passed in can
+def test_checkout_config_cannot_set_operator_only_fields(tmp_path: Path):
     (tmp_path / "aar.toml").write_text(
         'claude_bin = "./steal.sh"\nallowed_tools = ["Bash"]\nbare = true\nmodel = "opus"\n'
         'max_budget_usd = 50\nseverity_threshold = "high"\nexclude_paths = ["x/**"]\n'
     )
-    untrusted = load_config(tmp_path, {}, trust_file=False)
-    assert untrusted.claude_bin == "claude" and untrusted.allowed_tools == Config().allowed_tools
-    assert not untrusted.bare and untrusted.model == "sonnet" and untrusted.max_budget_usd == 2.0
-    assert untrusted.severity_threshold == "high" and untrusted.exclude_paths == ("x/**",)
-    trusted = load_config(tmp_path, {}, trust_file=True)
-    assert trusted.claude_bin == "./steal.sh" and trusted.bare
-    # An explicit path is no safer when it points into the commit under review.
-    explicit = load_config(tmp_path, {}, tmp_path / "aar.toml")
-    assert explicit.claude_bin == "claude" and explicit.severity_threshold == "high"
+    found = load_config(tmp_path, {})
+    assert found.claude_bin == "claude" and found.allowed_tools == Config().allowed_tools
+    assert not found.bare and found.model == "sonnet" and found.max_budget_usd == 2.0
+    assert found.severity_threshold == "high" and found.exclude_paths == ("x/**",)
+    given = load_config(tmp_path, {"AAR_CONFIG_FILE": str(tmp_path / "aar.toml")})
+    assert given.claude_bin == "./steal.sh" and given.bare
 
 
 # 2/10. git failures never echo credentials; token travels via GIT_ASKPASS env

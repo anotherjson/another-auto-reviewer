@@ -1,8 +1,7 @@
 # Copy to the repository root as aar.toml. Every key is optional; these are the defaults.
 #
-# Operator keys. In CI and on servers these are read from AAR_* environment variables
-# only; a copy in the repository is ignored there, because the commit under review
-# controls it. They apply when you run `aar review` on your own checkout.
+# Operator keys. Found at the root they are ignored, because the commit under review
+# controls this file; they apply when the file is passed with --config or AAR_CONFIG_FILE.
 model = "sonnet"              # any `claude --model` alias or id
 auth = "oauth"                # oauth | api_key | inherit
 bare = false                  # true requires api_key auth

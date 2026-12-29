@@ -13,4 +13,5 @@ Each needs its own token variable; see reviewdog's README.
 
 A complete GitLab CI job is in `templates/gitlab-ci.yml`. It needs
 `CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`) and `REVIEWDOG_GITLAB_API_TOKEN`
-as CI/CD variables.
+as CI/CD variables. For operator settings, add a variable `AAR_CONFIG_FILE` of type
+**File** holding the TOML ([configuration.md](configuration.md)).

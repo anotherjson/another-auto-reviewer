@@ -30,7 +30,10 @@ jobs:
         run: aar review --sink auto
 ```
 
-The runner's `GITHUB_TOKEN` posts the comments. The image is public on GHCR and is
+The runner's `GITHUB_TOKEN` posts the comments. To carry operator settings in an
+organisation or repository variable, write it to a file in the step before `aar review`:
+`printf '%s' "$AAR_CONFIG" > aar-operator.toml` with `AAR_CONFIG_FILE=aar-operator.toml`
+([configuration.md](configuration.md)). The image is public on GHCR and is
 built from `Dockerfile` by the release workflow on each tag; `:latest` is the newest
 release. Build it into your own registry if your runners cannot reach ghcr.io.
 
@@ -55,7 +58,13 @@ repository locally, reviews, and posts. A newer push cancels an older queued one
    AAR_STATE_DIR=/var/lib/aar
    ```
 
-   With containers, use `templates/compose.yml` with the same variables.
+   To tune the reviewer per repository without committing to any of them, copy
+   `templates/aar-operator.toml` to `/etc/aar/aar.toml`, readable by the service user, and
+   edit its `[repos."owner/name"]` tables ([configuration.md](configuration.md)). It is
+   read on every job; no restart needed.
+
+   With containers, use `templates/compose.yml` with the same variables; it has a
+   commented volume line that mounts `./aar.toml` as the operator file.
    By hand: `aar serve --host 127.0.0.1 --port 8787`.
 3. Put it behind HTTPS (any reverse proxy) and add a repository or organisation webhook:
    **Settings → Webhooks → Add webhook → Forgejo/Gitea**, URL `https://host/webhook`,
