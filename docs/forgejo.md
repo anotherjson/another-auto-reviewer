@@ -10,8 +10,9 @@ updated on later pushes.
 2. Copy [`templates/forgejo-review.yml`](../templates/forgejo-review.yml) to
    `.forgejo/workflows/review.yml` (or `.gitea/workflows/review.yml`). It runs in the
    published container image on same-repository pull requests only (fork and draft PRs
-   are skipped, as are pushes by `[bot]` actors) and checks out with `fetch-depth: 0`,
-   which `aar` needs there to find the merge base.
+   are skipped, as are pushes by `[bot]` actors; a draft marked ready is reviewed on forge
+   versions that emit `ready_for_review`, otherwise on its next push) and checks out with
+   `fetch-depth: 0`, which `aar` needs there to find the merge base.
 
 The runner's `GITHUB_TOKEN` posts the comments. The image is public on GHCR and is
 built from `Dockerfile` by the release workflow on each tag; `:latest` is the newest
