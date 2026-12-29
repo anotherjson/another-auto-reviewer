@@ -7,7 +7,7 @@ import pytest
 
 from another_auto_reviewer.config import Config
 from another_auto_reviewer.diffmap import parse_unified_diff
-from another_auto_reviewer.model import ChangeSet, EngineResult, Finding, ReviewOutput
+from another_auto_reviewer.model import ChangeSet, EngineResult, Finding, ReviewOutput, Verdict
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -57,7 +57,11 @@ def finding(**overrides) -> Finding:
     return Finding(**{**base, **overrides})
 
 
-def result_of(*findings: Finding, summary: str = "ok") -> EngineResult:
+def result_of(
+    *findings: Finding, summary: str = "ok", verdict: Verdict = "comment"
+) -> EngineResult:
     return EngineResult(
-        output=ReviewOutput(summary=summary, findings=tuple(findings)), cost_usd=0.01, turns=1
+        output=ReviewOutput(summary=summary, verdict=verdict, findings=tuple(findings)),
+        cost_usd=0.01,
+        turns=1,
     )

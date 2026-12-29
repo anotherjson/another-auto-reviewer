@@ -20,6 +20,7 @@ def test_parse_recorded_result(claude_result_json):
     assert res.cost_usd and res.cost_usd > 0
     assert res.turns == 2
     assert res.session_id == "00000000-0000-0000-0000-000000000000"
+    assert res.output.verdict == "request_changes"
 
 
 def test_parse_missing_structured_output(claude_result_json):
@@ -47,6 +48,12 @@ def test_build_command_default_isolation(tmp_path: Path):
     assert argv[argv.index("--permission-prompts") + 1] == "none"
     schema = json.loads(argv[argv.index("--json-schema") + 1])
     assert "findings" in schema["properties"]
+
+
+def test_schema_requires_verdict_enum():
+    schema = findings_schema()
+    assert "verdict" in schema["required"]
+    assert schema["properties"]["verdict"]["enum"] == ["approve", "comment", "request_changes"]
 
 
 def test_build_command_bare(tmp_path: Path):
@@ -124,3 +131,4 @@ def test_fake_engine_hits_first_added_line(mixed_changeset, config):
     assert res.output is not None
     (f,) = res.output.findings
     assert f.path == "src/app.py" and f.start_line == 1
+    assert res.output.verdict == "comment"

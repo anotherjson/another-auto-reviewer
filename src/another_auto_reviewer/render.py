@@ -92,13 +92,17 @@ def _cost_line(review: Review) -> str:
     return " · ".join(p for p in parts if p)
 
 
+def _verdict_line(review: Review) -> str:
+    return f"**Verdict:** {review.verdict.replace('_', ' ')}\n\n"
+
+
 def render_summary(review: Review) -> str:
     count = len(review.all_findings)
     title = "## Automated review\n\n"
     if review.engine_error:
         body = f"The review engine did not produce a result: `{sanitize(review.engine_error)}`\n"
     elif count == 0:
-        body = (sanitize(review.summary) or "No issues found.") + "\n"
+        body = _verdict_line(review) + (sanitize(review.summary) or "No issues found.") + "\n"
     else:
         extra = (
             "\n\n### Outside the diff\n\n"
@@ -110,7 +114,10 @@ def render_summary(review: Review) -> str:
             if review.summary_only
             else ""
         )
-        body = f"{sanitize(review.summary)}\n\n{_table(review.all_findings)}{extra}\n"
+        body = (
+            f"{_verdict_line(review)}{sanitize(review.summary)}\n\n"
+            f"{_table(review.all_findings)}{extra}\n"
+        )
     footer = f"\n<sub>{_cost_line(review)} · {review.head[:12]} · advisory, not blocking</sub>\n"
     return f"{title}{body}{footer}{SUMMARY_MARKER}\n"
 
