@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import sqlite3
 import time
+import uuid
 from pathlib import Path
 from typing import Literal
 
-from ..hosts.base import PullRequestRef
+from ..hosts.base import PullRequestRef, url_on_host
 from ..model import Frozen
 
 _SCHEMA = """
@@ -96,6 +97,27 @@ class ReviewJob(Frozen):
     body: str = ""
     html_url: str = ""
 
+    @classmethod
+    def from_pull_request(cls, pr: PullRequestRef, clone_url: str) -> ReviewJob:
+        """The job that reviews a pull request's head. The id is assigned here for now."""
+        return cls(
+            id=uuid.uuid4().hex,
+            kind="pr",
+            forge=pr.forge,
+            clone_url=clone_url,
+            owner=pr.owner,
+            repo=pr.repo,
+            number=pr.number,
+            api_url=pr.api_url,
+            base_ref=pr.base_ref,
+            base_sha=pr.base_sha,
+            head_ref=pr.head_ref,
+            head_sha=pr.head_sha,
+            title=pr.title,
+            body=pr.body,
+            html_url=pr.html_url,
+        )
+
     @property
     def full_name(self) -> str:
         return f"{self.owner}/{self.repo}"
@@ -125,3 +147,12 @@ class ReviewJob(Frozen):
             body=self.body,
             html_url=self.html_url,
         )
+
+
+def job_allowed(job: ReviewJob, forge_url: str) -> bool:
+    """Pure: the job only talks to the forge the operator configured. A signed payload
+    is still attacker-controlled (repo admins can read the webhook secret), so its
+    clone_url and api_url must not be able to redirect the bot's token elsewhere.
+    GitHub's api_url is hardcoded to api.github.com and skipped."""
+    urls = (job.clone_url,) if job.forge == "github" else (job.clone_url, job.api_url)
+    return all(url_on_host(url, forge_url) for url in urls)

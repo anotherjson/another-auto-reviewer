@@ -11,19 +11,16 @@ import traceback
 from collections.abc import Mapping
 from pathlib import Path
 
-from .. import git
+from .. import git, hosts
 from ..config import Config, load_config
-from ..hosts.base import Sink
-from ..hosts.gitea import GiteaSink
-from ..hosts.github import GitHubSink
+from ..hosts.base import Sink, token_from_env
 from ..hosts.local import MarkdownSink
 from ..model import PublishResult, Review
 from ..tool import review_changeset
 from ..tool.engine.base import Engine
 from ..tool.render import render_markdown
 from . import queue as q
-from .queue import ReviewJob
-from .webhook import job_allowed
+from .queue import ReviewJob, job_allowed
 
 
 class WorkerSettings:
@@ -41,8 +38,9 @@ class WorkerSettings:
         return self.env.get("AAR_FORGE_URL", "")
 
     def token_for(self, forge: str) -> str:
-        names = {"github": ("GITHUB_TOKEN", "GH_TOKEN"), "gitea": ("GITEA_TOKEN", "FORGEJO_TOKEN")}
-        return next((self.env[n] for n in names.get(forge, ()) if self.env.get(n)), "")
+        """The forge's token from the spec's variables; "" for local git repositories."""
+        spec = hosts.SPECS.get(forge)  # type: ignore[call-overload]
+        return token_from_env(spec, self.env) if spec else ""
 
     def notes_dir(self) -> Path | None:
         raw = self.env.get("AAR_REVIEWS_DIR")
@@ -50,10 +48,8 @@ class WorkerSettings:
 
 
 def sink_for(job: ReviewJob, settings: WorkerSettings) -> Sink:
-    if job.kind == "pr" and job.forge == "github":
-        return GitHubSink(job.to_pull_request(), settings.token_for("github"))
-    if job.kind == "pr" and job.forge == "gitea":
-        return GiteaSink(job.to_pull_request(), settings.token_for("gitea"))
+    if job.kind == "pr" and job.forge != "git":
+        return hosts.forge_sink(job.to_pull_request(), settings.token_for(job.forge))
     out = settings.notes_dir()
     target = out / job.owner / job.repo / f"{job.head_sha[:12]}.md" if out else None
     return MarkdownSink(target)
