@@ -1,4 +1,5 @@
-"""GitHub: the spec, its inline-comment payload, and how it lists review comments."""
+"""GitHub: the spec, its inline-comment payload, how it lists review comments, the
+merge base from the compare API, and the pull request from an Actions run."""
 
 from __future__ import annotations
 
@@ -10,6 +11,8 @@ import httpx
 from ..model import Finding
 from ..tool.render import render_inline_body
 from . import base
+
+API_URL = "https://api.github.com"
 
 _SIDE = {"new": "RIGHT", "old": "LEFT"}
 
@@ -51,10 +54,15 @@ GITHUB = base.HostSpec(
     token_vars=("GITHUB_TOKEN", "GH_TOKEN"),
 )
 
-review_payload = partial(base.review_payload, GITHUB)
+
+def merge_base_via_api(client: httpx.Client, pr: base.PullRequestRef) -> str:
+    """The merge base of base and head from the compare endpoint, so a shallow Actions
+    checkout never has to be deepened."""
+    resp = client.get(base.repo_path(pr, f"compare/{pr.base_sha}...{pr.head_sha}"))
+    resp.raise_for_status()
+    return resp.json()["merge_base_commit"]["sha"]
 
 
-def GitHubSink(
-    pr: base.PullRequestRef, token: str, client: httpx.Client | None = None
-) -> base.ForgeSink:
-    return base.ForgeSink(GITHUB, pr, base.client_for(GITHUB, pr.api_url, token, client))
+pull_request_from_actions_env = partial(
+    base.pull_request_from_actions_env, forge="github", default_api_url=API_URL
+)

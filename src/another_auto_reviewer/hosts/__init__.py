@@ -3,17 +3,19 @@ host's comments."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 
 import httpx
 
-from .base import ForgeKind, ForgeSink, HostSpec, PullRequestRef, Sink, client_for
+from .base import ForgeKind, ForgeSink, HostError, HostSpec, PullRequestRef, Sink, client_for
 from .gitea import GITEA
 from .github import GITHUB
 from .local import MarkdownSink
 from .reviewdog import RdjsonlSink
 
-SPECS: dict[ForgeKind, HostSpec] = {GITHUB.name: GITHUB, GITEA.name: GITEA}
+SPECS: Mapping[ForgeKind, HostSpec] = MappingProxyType({GITHUB.name: GITHUB, GITEA.name: GITEA})
 
 
 def local_sink(name: str, out: Path | None) -> Sink:
@@ -30,6 +32,7 @@ def forge_sink(pr: PullRequestRef, token: str, client: httpx.Client | None = Non
 __all__ = [
     "SPECS",
     "ForgeSink",
+    "HostError",
     "HostSpec",
     "MarkdownSink",
     "RdjsonlSink",

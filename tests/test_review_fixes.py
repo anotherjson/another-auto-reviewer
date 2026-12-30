@@ -9,7 +9,8 @@ import pytest
 from another_auto_reviewer import git
 from another_auto_reviewer.config import Config, load_config
 from another_auto_reviewer.entrypoints.webhook import job_from_pull_request
-from another_auto_reviewer.hosts.github_actions import pr_from_event
+from another_auto_reviewer.hosts.base import fetch_pull_request, pull_request_from_payload
+from another_auto_reviewer.hosts.gitea import GITEA
 from another_auto_reviewer.tool.changes import file_paths, parse_unified_diff, unquote_path
 from another_auto_reviewer.tool.render import code_fence, render_inline_body, render_suggestion
 from tests.conftest import FIXTURES, finding
@@ -55,7 +56,7 @@ def test_token_env_uses_askpass_not_argv():
 def test_null_head_repo_is_a_fork():
     event = json.loads((FIXTURES / "github_pull_request_event.json").read_text())
     event["pull_request"]["head"]["repo"] = None
-    assert pr_from_event(event, "https://api.github.com").from_fork
+    assert pull_request_from_payload(event, "github", "https://api.github.com").from_fork
     gitea = json.loads((FIXTURES / "gitea_pull_request_event.json").read_text())
     gitea["pull_request"]["head"]["repo"] = None
     assert job_from_pull_request(gitea, "gitea") is None
@@ -135,7 +136,7 @@ def test_cli_swallows_forge_http_errors(monkeypatch, tmp_path: Path):
             "forbidden", request=request, response=httpx.Response(403, request=request, text="nope")
         )
 
-    monkeypatch.setattr(cli.gha, "pr_from_api", boom)
+    monkeypatch.setattr(cli, "fetch_pull_request", boom)
     rc = cli.main(["review", "--repo", str(tmp_path), "--sink", "github", "--pr", "a/b#1"])
     assert rc == 0
     rc = cli.main(
@@ -187,10 +188,41 @@ def test_parent_or_empty_tree(tmp_path: Path):
     assert git.parent_or_empty_tree(repo, git.rev_parse(repo, "HEAD")) == root
 
 
-def test_gitea_pr_from_api_treats_null_head_repo_as_fork(monkeypatch):
-    from another_auto_reviewer.hosts import gitea_actions as gta
+def test_fetch_and_checkout_makes_both_commits_available_in_a_shallow_clone(tmp_path: Path):
+    import subprocess
 
+    env = {
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@e",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@e",
+        "PATH": "/usr/bin:/bin",
+    }
+    origin = tmp_path / "origin"
+    subprocess.run(["git", "init", "-q", "-b", "main", str(origin)], check=True)
+    shas = []
+    for n in range(3):
+        (origin / "a").write_text(str(n))
+        subprocess.run(["git", "-C", str(origin), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(origin), "commit", "-qm", f"c{n}"], check=True, env=env)
+        shas.append(git.rev_parse(origin, "HEAD"))
+    subprocess.run(
+        ["git", "-C", str(origin), "config", "uploadpack.allowReachableSHA1InWant", "true"],
+        check=True,
+    )
+    clone = tmp_path / "clone"
+    subprocess.run(
+        ["git", "clone", "-q", "--depth=1", f"file://{origin}", str(clone)], check=True, env=env
+    )
+    git.fetch_and_checkout(clone, (shas[0], shas[2]), shas[2])
+    assert git.rev_parse(clone, "HEAD") == shas[2]
+    assert git.rev_parse(clone, shas[0]) == shas[0]
+    assert "a" in git.diff_text(clone, shas[0], shas[2])
+
+
+def test_gitea_fetch_pull_request_treats_null_head_repo_as_fork():
     payload = {
+        "number": 1,
         "title": "t",
         "body": "",
         "draft": False,
@@ -198,13 +230,8 @@ def test_gitea_pr_from_api_treats_null_head_repo_as_fork(monkeypatch):
         "base": {"ref": "main", "sha": "a" * 40, "repo": {"full_name": "acme/shop"}},
         "head": {"ref": "f", "sha": "b" * 40, "repo": None},
     }
-
-    class Resp:
-        def raise_for_status(self): ...
-        def json(self):
-            return payload
-
-    monkeypatch.setattr(gta.httpx, "get", lambda *a, **k: Resp())
-    assert gta.pr_from_api("https://x/api/v1", "acme", "shop", 1, "t").from_fork
-    payload["head"]["repo"] = {"full_name": "acme/shop"}
-    assert not gta.pr_from_api("https://x/api/v1", "acme", "shop", 1, "t").from_fork
+    transport = httpx.MockTransport(lambda _r: httpx.Response(200, json=payload))
+    with httpx.Client(transport=transport, base_url="https://x/api/v1") as client:
+        assert fetch_pull_request(client, GITEA, "acme", "shop", 1).from_fork
+        payload["head"]["repo"] = {"full_name": "acme/shop"}
+        assert not fetch_pull_request(client, GITEA, "acme", "shop", 1).from_fork

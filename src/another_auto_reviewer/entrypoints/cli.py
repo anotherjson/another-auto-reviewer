@@ -15,14 +15,21 @@ from pathlib import Path
 import httpx
 from pydantic import ValidationError
 
+from .. import hosts
 from ..config import Config, load_config
-from ..git import GitError, build_changeset, default_branch, ensure_merge_base
-from ..hosts import MarkdownSink, RdjsonlSink
-from ..hosts import gitea_actions as gta
-from ..hosts import github_actions as gha
-from ..hosts.base import PullRequestRef, Sink
-from ..hosts.gitea import GiteaSink
-from ..hosts.github import GitHubSink
+from ..git import GitError, build_changeset, default_branch, ensure_merge_base, fetch_and_checkout
+from ..hosts import gitea, github
+from ..hosts.base import (
+    ForgeKind,
+    HostError,
+    PullRequestRef,
+    client_for,
+    fetch_pull_request,
+    in_ci_runner,
+    parse_pr_spec,
+    skip_reason,
+    token_from_env,
+)
 from ..run import review_and_publish
 from ..tool import review_changeset
 from ..tool.engine import ClaudeCodeEngine, FakeEngine
@@ -103,40 +110,35 @@ def make_engine(name: str, fixture: Path | None = None) -> Engine:
     return FakeEngine(fixture) if name == "fake" else ClaudeCodeEngine()
 
 
-def make_local_sink(name: str, out: Path | None) -> Sink:
-    return RdjsonlSink(out) if name == "rdjsonl" else MarkdownSink(out)
-
-
-def detect_forge(env: Mapping[str, str]) -> str:
-    if gta.is_gitea_actions(env):
+def detect_forge(env: Mapping[str, str]) -> ForgeKind:
+    if gitea.is_gitea_actions(env):
         return "gitea"
     if env.get("GITHUB_ACTIONS") == "true":
         return "github"
-    raise gha.TriggerError("could not detect a CI forge; pass --sink github or --sink gitea")
+    raise HostError("could not detect a CI forge; pass --sink github or --sink gitea")
 
 
-def _token(forge: str, env: Mapping[str, str]) -> str:
-    names = (
-        ("GITEA_TOKEN", "FORGEJO_TOKEN", "GITHUB_TOKEN")
-        if forge == "gitea"
-        else ("GITHUB_TOKEN", "GH_TOKEN")
-    )
-    return next((env[n] for n in names if env.get(n)), "")
+def _token(forge: ForgeKind, env: Mapping[str, str]) -> str:
+    return token_from_env(hosts.SPECS[forge], env, ci=in_ci_runner(env))
+
+
+def _api_url(forge: ForgeKind, env: Mapping[str, str]) -> str:
+    """The forge API base: GITHUB_API_URL (set by every Actions runner), else github.com."""
+    api = env.get("GITHUB_API_URL") or (github.API_URL if forge == "github" else "")
+    if not api:
+        raise HostError(
+            "set GITHUB_API_URL to the Gitea API base, e.g. https://codeberg.org/api/v1"
+        )
+    return api
 
 
 def _pull_request(
-    forge: str, args: argparse.Namespace, env: Mapping[str, str], token: str
+    forge: ForgeKind, args: argparse.Namespace, env: Mapping[str, str], client: httpx.Client
 ) -> PullRequestRef:
     if args.pr:
-        owner, repo, number = gha.parse_pr_spec(args.pr)
-        api = env.get("GITHUB_API_URL") or ("https://api.github.com" if forge == "github" else "")
-        if not api:
-            raise gha.TriggerError(
-                "set GITHUB_API_URL to the Gitea API base, e.g. https://codeberg.org/api/v1"
-            )
-        fetch = gha.pr_from_api if forge == "github" else gta.pr_from_api
-        return fetch(api, owner, repo, number, token)
-    return gha.pr_from_env(env) if forge == "github" else gta.pr_from_env(env)
+        return fetch_pull_request(client, hosts.SPECS[forge], *parse_pr_spec(args.pr))
+    from_env = github if forge == "github" else gitea
+    return from_env.pull_request_from_actions_env(env)
 
 
 def _report(review, published) -> None:
@@ -158,7 +160,7 @@ def review_local(args: argparse.Namespace, repo: Path, config: Config) -> int:
         args.head,
         config,
         make_engine(args.engine, args.fake_fixture),
-        make_local_sink(args.sink, args.out),
+        hosts.local_sink(args.sink, args.out),
         args.context,
     )
     _report(review, published)
@@ -173,20 +175,22 @@ def review_forge(
     if not token:
         _log("a forge token is required (GITHUB_TOKEN or GITEA_TOKEN)")
         return EXIT_USAGE
-    pr = _pull_request(forge, args, env, token)
-    if pr.from_fork:
+    client = client_for(hosts.SPECS[forge], _api_url(forge, env), token)
+    pr = _pull_request(forge, args, env, client)
+    reason = skip_reason(pr)
+    if reason == "fork":
         _log("pull request comes from a fork; refusing to run with secrets")
         return EXIT_OK
-    if pr.draft:
+    if reason == "draft":
         _log("pull request is a draft; skipping")
         return EXIT_OK
     if forge == "github":
-        merge_base = gha.merge_base_via_api(pr, token)
+        merge_base = github.merge_base_via_api(client, pr)
     else:
         merge_base = ensure_merge_base(repo, pr.base_sha, pr.head_sha)
-    gha.prepare_checkout(repo, pr, merge_base, token)
+    fetch_and_checkout(repo, (merge_base, pr.head_sha), pr.head_sha, token)
     changeset = build_changeset(repo, merge_base, pr.head_sha, three_dot=False)
-    sink: Sink = GitHubSink(pr, token) if forge == "github" else GiteaSink(pr, token)
+    sink = hosts.forge_sink(pr, token, client)
     review = review_changeset(
         changeset,
         config,
@@ -214,7 +218,7 @@ def cmd_review(args: argparse.Namespace) -> int:
         if forge_mode:
             return review_forge(args, repo, config, env)
         return review_local(args, repo, config)
-    except (GitError, gha.TriggerError) as exc:
+    except (GitError, HostError) as exc:
         _log(str(exc))
         return EXIT_USAGE
     except httpx.HTTPStatusError as exc:

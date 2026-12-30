@@ -1,17 +1,21 @@
 """Shared forge client: functions over a frozen `HostSpec` (decision 11).
 
 `HostSpec` holds exactly what differs between GitHub and the Gitea family. Everything
-else about talking to a forge (pagination, listing what we already posted, the summary
-comment edited in place, the review post and its error mapping) is written once here and
-takes the spec as a parameter. `ForgeSink` binds a spec, a pull request and an HTTP
-client into the `Sink` protocol the tool calls.
+else about talking to a forge (parsing a pull request payload, fetching a pull request,
+pagination, listing what we already posted, the summary comment edited in place, the
+review post and its error mapping) is written once here and takes the spec as a
+parameter. `ForgeSink` binds a spec, a pull request and an HTTP client into the `Sink`
+protocol the tool calls.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, Protocol
+from urllib.parse import urlparse
 
 import httpx
 
@@ -21,6 +25,11 @@ from ..tool.render import SUMMARY_MARKER, existing_from_comments, render_summary
 USER_AGENT = "another-auto-reviewer"
 HTTP_TIMEOUT_SECONDS = 30.0
 ERROR_EXCERPT_CHARS = 300
+
+
+class HostError(RuntimeError):
+    """A host's input could not be understood: a payload without a pull request, a
+    missing Actions variable, a malformed `--pr` spec."""
 
 
 class Sink(Protocol):
@@ -56,7 +65,7 @@ class PullRequestRef(Frozen):
 
     @property
     def context(self) -> str:
-        return f"Title: {self.title}\n\n{self.body}".strip()
+        return pr_context(self)
 
 
 @dataclass(frozen=True)
@@ -84,8 +93,12 @@ class HostSpec:
     place_singly_on_422: GitHub rejects a whole review with 422 when any one comment is
         outside the diff, and allows posting comments one at a time instead. Gitea has no
         such fallback, so a 422 there is an ordinary failure.
-    token_vars: environment variables that may carry this forge's token, in order of
-        preference. Declared here for step 3b to wire into the CLI and the worker.
+    token_vars: environment variables an operator sets to carry this forge's token, in
+        order of preference. The one table for the CLI and the worker.
+    ci_token_var: the variable the forge's own Actions runner fills with the job token,
+        when it is not already in `token_vars`: Gitea and Forgejo runners name theirs
+        GITHUB_TOKEN. Read only inside a CI runner (`token_from_env(..., ci=True)`), so
+        a long-running worker never sends a GitHub token to a Gitea host.
     """
 
     name: ForgeKind
@@ -99,9 +112,109 @@ class HostSpec:
     review_comments: Callable[[httpx.Client, HostSpec, PullRequestRef], list[dict[str, Any]]]
     place_singly_on_422: bool
     token_vars: tuple[str, ...]
+    ci_token_var: str | None = None
 
 
 # -- pure -----------------------------------------------------------------------
+
+
+def pull_request_from_payload(
+    payload: Mapping[str, Any], forge: ForgeKind, api_url: str
+) -> PullRequestRef:
+    """Parse a `pull_request` webhook payload, or an API PR object wrapped as
+    `{"pull_request": ..., "repository": {"full_name": ...}}`. One parser for both forges.
+
+    A pull request is from a fork when its head repository is not the base repository:
+    `head.repo.full_name` is compared with `base.repo.full_name` when the payload carries
+    it, else with `repository.full_name`. A null `head.repo` (deleted fork) counts as a
+    fork: its commits are still fetchable through refs/pull/N/head, so unknown is foreign."""
+    pr = payload.get("pull_request")
+    if not pr:
+        raise HostError("event payload has no pull_request; is the workflow on pull_request?")
+    full_name = payload["repository"]["full_name"]
+    owner, repo = full_name.split("/", 1)
+    base_name = ((pr.get("base") or {}).get("repo") or {}).get("full_name") or full_name
+    head_repo = (pr.get("head") or {}).get("repo")
+    return PullRequestRef(
+        forge=forge,
+        api_url=api_url,
+        owner=owner,
+        repo=repo,
+        number=int(pr["number"]),
+        base_ref=pr["base"]["ref"],
+        base_sha=pr["base"]["sha"],
+        head_ref=pr["head"]["ref"],
+        head_sha=pr["head"]["sha"],
+        title=pr.get("title") or "",
+        body=pr.get("body") or "",
+        draft=bool(pr.get("draft")),
+        from_fork=head_repo is None or head_repo.get("full_name") != base_name,
+        html_url=pr.get("html_url") or "",
+    )
+
+
+def skip_reason(pr: PullRequestRef) -> str | None:
+    """Why this pull request must not be reviewed: "fork" (secrets must not run on foreign
+    code), "draft", or None when it may be."""
+    if pr.from_fork:
+        return "fork"
+    if pr.draft:
+        return "draft"
+    return None
+
+
+def pr_context(pr: PullRequestRef) -> str:
+    """The untrusted title and description handed to the engine as context."""
+    return f"Title: {pr.title}\n\n{pr.body}".strip()
+
+
+def parse_pr_spec(spec: str) -> tuple[str, str, int]:
+    """'owner/repo#123' -> ('owner', 'repo', 123)."""
+    try:
+        full, num = spec.rsplit("#", 1)
+        owner, repo = full.split("/", 1)
+        return owner, repo, int(num)
+    except ValueError as exc:
+        raise HostError(f"bad --pr {spec!r}; expected owner/repo#number") from exc
+
+
+def in_ci_runner(env: Mapping[str, str]) -> bool:
+    """Pure: the process runs inside a GitHub, Gitea or Forgejo Actions job."""
+    return any(env.get(v) == "true" for v in ("GITHUB_ACTIONS", "GITEA_ACTIONS", "FORGEJO_ACTIONS"))
+
+
+def token_from_env(spec: HostSpec, env: Mapping[str, str], *, ci: bool = False) -> str:
+    """The forge's token: the first non-empty of `spec.token_vars`, then, only inside a CI
+    runner, the runner's own job token variable; "" when none is set."""
+    names = (*spec.token_vars, *((spec.ci_token_var,) if ci and spec.ci_token_var else ()))
+    return next((env[name] for name in names if env.get(name)), "")
+
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _origin(url: str) -> tuple[str, str, int] | None:
+    """Pure: (scheme, lowercased host, effective port) or None for anything that is not a
+    well-formed http(s) URL. Default ports are filled in so `https://h` == `https://h:443`."""
+    parts = urlparse(url)
+    try:
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme not in _DEFAULT_PORTS or not parts.hostname:
+        return None
+    return parts.scheme, parts.hostname.lower(), port or _DEFAULT_PORTS[parts.scheme]
+
+
+def url_on_host(url: str, forge_url: str) -> bool:
+    """Pure: `url` points at the operator's forge, host and port, over an acceptable scheme.
+    http is tolerated only when the forge itself is configured as http (local test
+    instances). Ports count: a different port on the same host is a different server."""
+    forge, target = _origin(forge_url), _origin(url)
+    if forge is None or target is None:
+        return False
+    allowed_schemes = {"https"} | ({"http"} if forge[0] == "http" else set())
+    return target[0] in allowed_schemes and target[1:] == forge[1:]
 
 
 def repo_path(pr: PullRequestRef, suffix: str) -> str:
@@ -143,6 +256,34 @@ def client_for(
         },
         timeout=HTTP_TIMEOUT_SECONDS,
     )
+
+
+def pull_request_from_actions_env(
+    env: Mapping[str, str], forge: ForgeKind, default_api_url: str | None = None
+) -> PullRequestRef:
+    """The pull request of an Actions run: the event file GITHUB_EVENT_PATH names, against
+    the API GITHUB_API_URL names. Every runner sets both; a forge may give a default API
+    (GitHub: github.com) for runs that mimic the environment by hand."""
+    path = env.get("GITHUB_EVENT_PATH")
+    if not path:
+        raise HostError("GITHUB_EVENT_PATH is not set; not running inside Actions")
+    api_url = env.get("GITHUB_API_URL") or default_api_url
+    if not api_url:
+        raise HostError(
+            "GITHUB_API_URL is not set; it names the forge API, e.g. https://codeberg.org/api/v1"
+        )
+    return pull_request_from_payload(json.loads(Path(path).read_text()), forge, api_url)
+
+
+def fetch_pull_request(
+    client: httpx.Client, spec: HostSpec, owner: str, repo: str, number: int
+) -> PullRequestRef:
+    """One pull request by number, for runs outside the forge's CI (`--pr owner/repo#N`).
+    The ref's `api_url` is the client's base URL, which `client_for` built from it."""
+    resp = client.get(f"/repos/{owner}/{repo}/pulls/{number}")
+    resp.raise_for_status()
+    wrapped = {"pull_request": resp.json(), "repository": {"full_name": f"{owner}/{repo}"}}
+    return pull_request_from_payload(wrapped, spec.name, str(client.base_url).rstrip("/"))
 
 
 def paginate(client: httpx.Client, spec: HostSpec, path: str) -> Iterator[dict[str, Any]]:

@@ -1,8 +1,13 @@
-"""Gitea, Forgejo and Codeberg: the spec, its inline-comment payload, and how it lists
-review comments."""
+"""Gitea, Forgejo and Codeberg: the spec, its inline-comment payload, how it lists
+review comments, and the pull request from an Actions run.
+
+Gitea and Forgejo Actions expose a GitHub-compatible environment, with the forge's own
+webhook payload in GITHUB_EVENT_PATH and GITHUB_API_URL pointing at /api/v1."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from functools import partial
 from typing import Any
 
 import httpx
@@ -47,11 +52,22 @@ GITEA = base.HostSpec(
     inline_payload=inline_comment_payload,
     review_comments=review_comments,
     place_singly_on_422=False,
-    token_vars=("GITEA_TOKEN", "FORGEJO_TOKEN", "GITHUB_TOKEN"),
+    token_vars=("GITEA_TOKEN", "FORGEJO_TOKEN"),
+    ci_token_var="GITHUB_TOKEN",
 )
 
 
-def GiteaSink(
-    pr: base.PullRequestRef, token: str, client: httpx.Client | None = None
-) -> base.ForgeSink:
-    return base.ForgeSink(GITEA, pr, base.client_for(GITEA, pr.api_url, token, client))
+def is_gitea_actions(env: Mapping[str, str]) -> bool:
+    return env.get("GITEA_ACTIONS") == "true" or env.get("FORGEJO_ACTIONS") == "true"
+
+
+pull_request_from_actions_env = partial(base.pull_request_from_actions_env, forge="gitea")
+
+
+def api_url_from_payload(payload: Mapping[str, Any]) -> str:
+    """Pure: the API base of the forge a webhook payload came from, derived from the
+    repository's html_url (`https://host/owner/repo` -> `https://host/api/v1`)."""
+    html = payload["repository"].get("html_url", "")
+    full = payload["repository"]["full_name"]
+    root = html[: -len(full) - 1] if html.endswith("/" + full) else html.rsplit("/", 2)[0]
+    return f"{root.rstrip('/')}/api/v1"

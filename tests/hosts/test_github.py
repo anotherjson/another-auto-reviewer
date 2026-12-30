@@ -3,12 +3,19 @@ import json
 import httpx
 import pytest
 
-from another_auto_reviewer.hosts.base import PullRequestRef
-from another_auto_reviewer.hosts.github import GitHubSink, inline_comment_payload, review_payload
-from another_auto_reviewer.hosts.github_actions import (
-    TriggerError,
-    parse_pr_spec,
-    pr_from_event,
+from another_auto_reviewer.hosts import forge_sink
+from another_auto_reviewer.hosts.base import (
+    HostError,
+    PullRequestRef,
+    pull_request_from_payload,
+    review_payload,
+)
+from another_auto_reviewer.hosts.github import (
+    API_URL,
+    GITHUB,
+    inline_comment_payload,
+    merge_base_via_api,
+    pull_request_from_actions_env,
 )
 from another_auto_reviewer.tool.policy import apply_policy, fingerprint
 from another_auto_reviewer.tool.render import SUMMARY_MARKER, render_inline_body
@@ -22,30 +29,35 @@ def event() -> dict:
 
 @pytest.fixture
 def pr(event) -> PullRequestRef:
-    return pr_from_event(event, "https://api.github.com")
+    return pull_request_from_payload(event, "github", API_URL)
 
 
-def test_pr_from_event(pr):
-    assert (pr.owner, pr.repo, pr.number) == ("acme", "shop", 7)
-    assert pr.base_sha.startswith("1111") and pr.head_sha.startswith("2222")
-    assert pr.head_ref == "feat/discount" and not pr.from_fork and not pr.draft
-    assert pr.context.startswith("Title: Add discount helper")
+def test_merge_base_via_api_uses_the_compare_endpoint(pr):
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        return httpx.Response(200, json={"merge_base_commit": {"sha": "c" * 40}})
+
+    with httpx.Client(transport=httpx.MockTransport(handler), base_url=API_URL) as client:
+        assert merge_base_via_api(client, pr) == "c" * 40
+    assert seen == [f"/repos/acme/shop/compare/{pr.base_sha}...{pr.head_sha}"]
 
 
-def test_pr_from_event_detects_fork(event):
-    event["pull_request"]["head"]["repo"]["full_name"] = "someone/shop"
-    assert pr_from_event(event, "https://api.github.com").from_fork
+def test_pull_request_from_actions_env_reads_the_event_file(tmp_path, event):
+    path = tmp_path / "event.json"
+    path.write_text(json.dumps(event))
+    pr = pull_request_from_actions_env({"GITHUB_EVENT_PATH": str(path)})
+    assert (pr.forge, pr.api_url, pr.number) == ("github", API_URL, 7)
+    ghe = pull_request_from_actions_env(
+        {"GITHUB_EVENT_PATH": str(path), "GITHUB_API_URL": "https://ghe.example/api/v3"}
+    )
+    assert ghe.api_url == "https://ghe.example/api/v3"
 
 
-def test_pr_from_event_requires_pull_request():
-    with pytest.raises(TriggerError):
-        pr_from_event({"repository": {"full_name": "a/b"}}, "x")
-
-
-def test_parse_pr_spec():
-    assert parse_pr_spec("acme/shop#12") == ("acme", "shop", 12)
-    with pytest.raises(TriggerError):
-        parse_pr_spec("nonsense")
+def test_pull_request_from_actions_env_requires_the_event_path():
+    with pytest.raises(HostError):
+        pull_request_from_actions_env({})
 
 
 def test_inline_payload_single_and_multiline():
@@ -99,7 +111,7 @@ class FakeGitHub:
 
 def test_publish_creates_review_and_summary(pr, mixed_changeset, config):
     gh = FakeGitHub()
-    sink = GitHubSink(pr, "t", client=gh.client())
+    sink = forge_sink(pr, "t", gh.client())
     review = apply_policy(mixed_changeset, result_of(finding(start_line=2, end_line=2)), config)
     res = sink.publish(review)
     assert res.ok and res.url.endswith("/3")
@@ -107,7 +119,7 @@ def test_publish_creates_review_and_summary(pr, mixed_changeset, config):
     assert ("POST", ["7", "reviews"]) in methods
     assert ("POST", ["7", "comments"]) in methods  # issue comment
     posted_review = next(b for m, p, b in gh.calls if p.endswith("/reviews"))
-    assert posted_review == review_payload(review)
+    assert posted_review == review_payload(GITHUB, review)
     assert posted_review["commit_id"] == mixed_changeset.head
 
 
@@ -117,7 +129,7 @@ def test_publish_updates_previous_summary_and_dedups(pr, mixed_changeset, config
         review_comments=[{"body": render_inline_body(old), "path": "src/app.py", "line": 2}],
         issue_comments=[{"id": 42, "body": f"old summary {SUMMARY_MARKER}"}],
     )
-    sink = GitHubSink(pr, "t", client=gh.client())
+    sink = forge_sink(pr, "t", gh.client())
     assert sink.existing().fingerprints == {fingerprint(old)}
     review = apply_policy(mixed_changeset, result_of(old), config, existing=sink.existing())
     assert review.inline == () and review.skipped[0].reason == "already reported"
@@ -129,7 +141,7 @@ def test_publish_updates_previous_summary_and_dedups(pr, mixed_changeset, config
 
 def test_publish_falls_back_per_comment_on_422(pr, mixed_changeset, config):
     gh = FakeGitHub(reject_review=True)
-    sink = GitHubSink(pr, "t", client=gh.client())
+    sink = forge_sink(pr, "t", gh.client())
     good = finding(start_line=2, end_line=2)
     bad = finding(title="Far away", start_line=3, end_line=3)
     review = apply_policy(mixed_changeset, result_of(good, bad), config)
@@ -146,7 +158,7 @@ def test_publish_reports_api_failure(pr, mixed_changeset, config):
         return httpx.Response(403, json={"message": "Resource not accessible by integration"})
 
     client = httpx.Client(transport=httpx.MockTransport(handler), base_url="https://api.github.com")
-    sink = GitHubSink(pr, "t", client=client)
+    sink = forge_sink(pr, "t", client)
     review = apply_policy(mixed_changeset, result_of(finding(start_line=2, end_line=2)), config)
     res = sink.publish(review)
     assert not res.ok and "403" in res.message
@@ -166,7 +178,7 @@ def test_location_dedup_catches_reworded_finding(pr, mixed_changeset, config):
             },
         ]
     )
-    sink = GitHubSink(pr, "t", client=gh.client())
+    sink = forge_sink(pr, "t", gh.client())
     existing = sink.existing()
     assert existing.locations == {("src/app.py", 2)}
     assert len(existing.fingerprints) == 2

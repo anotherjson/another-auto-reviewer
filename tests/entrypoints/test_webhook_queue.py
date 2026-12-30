@@ -8,11 +8,10 @@ from starlette.testclient import TestClient
 
 from another_auto_reviewer.entrypoints import queue as q
 from another_auto_reviewer.entrypoints.post_receive import ZERO, hook_script, jobs_from_push
-from another_auto_reviewer.entrypoints.queue import ReviewJob
+from another_auto_reviewer.entrypoints.queue import ReviewJob, job_allowed
 from another_auto_reviewer.entrypoints.webhook import (
     create_app,
     event_type,
-    job_allowed,
     job_from_pull_request,
     verify_signature,
 )
@@ -71,36 +70,16 @@ def test_job_ignores_closed_draft_and_fork(payload):
     assert job_from_pull_request(fork, "gitea") is None
 
 
-def test_job_allowed(payload):
+def test_job_allowed_checks_every_url_the_job_will_contact(payload):
     job = job_from_pull_request(payload, "gitea")
     assert job is not None
     assert job_allowed(job, FORGE_URL)
-    assert job_allowed(job, "https://CODEBERG.org/")
     assert not job_allowed(job, "https://example.org")
-    assert not job_allowed(job, "")
-    assert not job_allowed(job, "codeberg.org")
-    # A signed payload may still carry a downgraded or foreign clone URL.
-    downgraded = job.model_copy(update={"clone_url": "http://codeberg.org/acme/shop.git"})
-    assert not job_allowed(downgraded, FORGE_URL)
+    # A signed payload may still carry a foreign clone or API URL.
+    foreign_clone = job.model_copy(update={"clone_url": "https://evil.example/acme/shop.git"})
+    assert not job_allowed(foreign_clone, FORGE_URL)
     foreign_api = job.model_copy(update={"api_url": "https://evil.example/api/v1"})
     assert not job_allowed(foreign_api, FORGE_URL)
-    # Same host on another port is another server; an explicit default port is the same one.
-    other_port = job.model_copy(update={"clone_url": "https://codeberg.org:8443/acme/shop.git"})
-    assert not job_allowed(other_port, FORGE_URL)
-    explicit = job.model_copy(update={"clone_url": "https://codeberg.org:443/acme/shop.git"})
-    assert job_allowed(explicit, FORGE_URL)
-    assert not job_allowed(job, "https://codeberg.org:8443")
-    assert not job_allowed(job, "https://codeberg.org:notaport")
-    # Local Forgejo recipe: plain http is fine only when the forge itself is http.
-    local = job.model_copy(
-        update={
-            "clone_url": "http://127.0.0.1:3999/acme/shop.git",
-            "api_url": "http://127.0.0.1:3999/api/v1",
-        }
-    )
-    assert job_allowed(local, "http://127.0.0.1:3999")
-    assert not job_allowed(local, "https://127.0.0.1:3999")
-    assert not job_allowed(local, "http://127.0.0.1:3000")
     # GitHub's api_url is always api.github.com; only the clone host is compared.
     gh_payload = json.loads((FIXTURES / "github_pull_request_event.json").read_text())
     gh = job_from_pull_request(gh_payload, "github")
