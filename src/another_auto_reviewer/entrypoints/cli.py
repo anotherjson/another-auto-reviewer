@@ -25,6 +25,7 @@ from ..hosts.base import (
     PullRequestRef,
     client_for,
     fetch_pull_request,
+    in_ci_runner,
     parse_pr_spec,
     skip_reason,
     token_from_env,
@@ -118,7 +119,7 @@ def detect_forge(env: Mapping[str, str]) -> ForgeKind:
 
 
 def _token(forge: ForgeKind, env: Mapping[str, str]) -> str:
-    return token_from_env(hosts.SPECS[forge], env)
+    return token_from_env(hosts.SPECS[forge], env, ci=in_ci_runner(env))
 
 
 def _api_url(forge: ForgeKind, env: Mapping[str, str]) -> str:

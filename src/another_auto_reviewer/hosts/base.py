@@ -10,8 +10,10 @@ protocol the tool calls.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, Protocol
 from urllib.parse import urlparse
 
@@ -91,8 +93,12 @@ class HostSpec:
     place_singly_on_422: GitHub rejects a whole review with 422 when any one comment is
         outside the diff, and allows posting comments one at a time instead. Gitea has no
         such fallback, so a 422 there is an ordinary failure.
-    token_vars: environment variables that may carry this forge's token, in order of
-        preference. Declared here for step 3b to wire into the CLI and the worker.
+    token_vars: environment variables an operator sets to carry this forge's token, in
+        order of preference. The one table for the CLI and the worker.
+    ci_token_var: the variable the forge's own Actions runner fills with the job token,
+        when it is not already in `token_vars`: Gitea and Forgejo runners name theirs
+        GITHUB_TOKEN. Read only inside a CI runner (`token_from_env(..., ci=True)`), so
+        a long-running worker never sends a GitHub token to a Gitea host.
     """
 
     name: ForgeKind
@@ -106,6 +112,7 @@ class HostSpec:
     review_comments: Callable[[httpx.Client, HostSpec, PullRequestRef], list[dict[str, Any]]]
     place_singly_on_422: bool
     token_vars: tuple[str, ...]
+    ci_token_var: str | None = None
 
 
 # -- pure -----------------------------------------------------------------------
@@ -171,9 +178,16 @@ def parse_pr_spec(spec: str) -> tuple[str, str, int]:
         raise HostError(f"bad --pr {spec!r}; expected owner/repo#number") from exc
 
 
-def token_from_env(spec: HostSpec, env: Mapping[str, str]) -> str:
-    """The forge's token: the first non-empty of `spec.token_vars`, else ""."""
-    return next((env[name] for name in spec.token_vars if env.get(name)), "")
+def in_ci_runner(env: Mapping[str, str]) -> bool:
+    """Pure: the process runs inside a GitHub, Gitea or Forgejo Actions job."""
+    return any(env.get(v) == "true" for v in ("GITHUB_ACTIONS", "GITEA_ACTIONS", "FORGEJO_ACTIONS"))
+
+
+def token_from_env(spec: HostSpec, env: Mapping[str, str], *, ci: bool = False) -> str:
+    """The forge's token: the first non-empty of `spec.token_vars`, then, only inside a CI
+    runner, the runner's own job token variable; "" when none is set."""
+    names = (*spec.token_vars, *((spec.ci_token_var,) if ci and spec.ci_token_var else ()))
+    return next((env[name] for name in names if env.get(name)), "")
 
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
@@ -242,6 +256,23 @@ def client_for(
         },
         timeout=HTTP_TIMEOUT_SECONDS,
     )
+
+
+def pull_request_from_actions_env(
+    env: Mapping[str, str], forge: ForgeKind, default_api_url: str | None = None
+) -> PullRequestRef:
+    """The pull request of an Actions run: the event file GITHUB_EVENT_PATH names, against
+    the API GITHUB_API_URL names. Every runner sets both; a forge may give a default API
+    (GitHub: github.com) for runs that mimic the environment by hand."""
+    path = env.get("GITHUB_EVENT_PATH")
+    if not path:
+        raise HostError("GITHUB_EVENT_PATH is not set; not running inside Actions")
+    api_url = env.get("GITHUB_API_URL") or default_api_url
+    if not api_url:
+        raise HostError(
+            "GITHUB_API_URL is not set; it names the forge API, e.g. https://codeberg.org/api/v1"
+        )
+    return pull_request_from_payload(json.loads(Path(path).read_text()), forge, api_url)
 
 
 def fetch_pull_request(

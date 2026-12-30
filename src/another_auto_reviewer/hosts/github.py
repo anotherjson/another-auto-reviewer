@@ -3,9 +3,7 @@ merge base from the compare API, and the pull request from an Actions run."""
 
 from __future__ import annotations
 
-import json
-from collections.abc import Mapping
-from pathlib import Path
+from functools import partial
 from typing import Any
 
 import httpx
@@ -65,11 +63,6 @@ def merge_base_via_api(client: httpx.Client, pr: base.PullRequestRef) -> str:
     return resp.json()["merge_base_commit"]["sha"]
 
 
-def pull_request_from_actions_env(env: Mapping[str, str]) -> base.PullRequestRef:
-    """The pull request of a GitHub Actions run: the event file GITHUB_EVENT_PATH names,
-    against the API GITHUB_API_URL names (github.com when unset)."""
-    path = env.get("GITHUB_EVENT_PATH")
-    if not path:
-        raise base.HostError("GITHUB_EVENT_PATH is not set; not running inside GitHub Actions")
-    api_url = env.get("GITHUB_API_URL", API_URL)
-    return base.pull_request_from_payload(json.loads(Path(path).read_text()), "github", api_url)
+pull_request_from_actions_env = partial(
+    base.pull_request_from_actions_env, forge="github", default_api_url=API_URL
+)

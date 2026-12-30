@@ -7,13 +7,14 @@ webhook payload in GITHUB_EVENT_PATH and GITHUB_API_URL pointing at /api/v1."""
 from __future__ import annotations
 
 from collections.abc import Mapping
+from functools import partial
 from typing import Any
 
 import httpx
 
 from ..model import Finding
 from ..tool.render import render_inline_body
-from . import base, github
+from . import base
 
 
 def inline_comment_payload(f: Finding) -> dict[str, Any]:
@@ -51,7 +52,8 @@ GITEA = base.HostSpec(
     inline_payload=inline_comment_payload,
     review_comments=review_comments,
     place_singly_on_422=False,
-    token_vars=("GITEA_TOKEN", "FORGEJO_TOKEN", "GITHUB_TOKEN"),
+    token_vars=("GITEA_TOKEN", "FORGEJO_TOKEN"),
+    ci_token_var="GITHUB_TOKEN",
 )
 
 
@@ -59,9 +61,7 @@ def is_gitea_actions(env: Mapping[str, str]) -> bool:
     return env.get("GITEA_ACTIONS") == "true" or env.get("FORGEJO_ACTIONS") == "true"
 
 
-def pull_request_from_actions_env(env: Mapping[str, str]) -> base.PullRequestRef:
-    """GitHub's Actions environment, read as this forge's."""
-    return github.pull_request_from_actions_env(env).model_copy(update={"forge": "gitea"})
+pull_request_from_actions_env = partial(base.pull_request_from_actions_env, forge="gitea")
 
 
 def api_url_from_payload(payload: Mapping[str, Any]) -> str:

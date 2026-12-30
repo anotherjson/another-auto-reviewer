@@ -3,7 +3,9 @@ host's comments."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 
 import httpx
 
@@ -13,7 +15,7 @@ from .github import GITHUB
 from .local import MarkdownSink
 from .reviewdog import RdjsonlSink
 
-SPECS: dict[ForgeKind, HostSpec] = {GITHUB.name: GITHUB, GITEA.name: GITEA}
+SPECS: Mapping[ForgeKind, HostSpec] = MappingProxyType({GITHUB.name: GITHUB, GITEA.name: GITEA})
 
 
 def local_sink(name: str, out: Path | None) -> Sink:

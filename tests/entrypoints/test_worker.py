@@ -18,10 +18,11 @@ def test_token_for_reads_each_forge_spec_in_order():
     assert settings(FORGEJO_TOKEN="f").token_for("gitea") == "f"
 
 
-def test_token_for_gitea_falls_back_to_github_token():
-    # One table for CLI and worker (ruling e): the Gitea spec lists GITHUB_TOKEN last, so
-    # a worker with only GITHUB_TOKEN set sends it to the Gitea forge, as the CLI did.
-    assert settings(GITHUB_TOKEN="gh").token_for("gitea") == "gh"
+def test_token_for_gitea_never_reads_the_runner_job_token():
+    # Ruling (g): GITHUB_TOKEN is the job token only inside a Gitea or Forgejo Actions
+    # runner; a long-running worker must not send a GitHub token to a Gitea host.
+    assert settings(GITHUB_TOKEN="gh").token_for("gitea") == ""
+    assert settings(GITHUB_TOKEN="gh", GITEA_ACTIONS="true").token_for("gitea") == ""
 
 
 def test_token_for_local_git_is_empty():

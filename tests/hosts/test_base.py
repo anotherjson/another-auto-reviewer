@@ -18,6 +18,7 @@ from another_auto_reviewer.hosts.base import (
     PullRequestRef,
     client_for,
     fetch_pull_request,
+    in_ci_runner,
     paginate,
     parse_pr_spec,
     pull_request_from_payload,
@@ -64,6 +65,8 @@ def test_specs_are_immutable_values(spec: HostSpec):
     assert hash(spec)
     with pytest.raises(TypeError):
         spec.headers[0] = ("Accept", "text/plain")  # type: ignore[index]
+    with pytest.raises(TypeError):
+        SPECS[spec.name] = spec  # type: ignore[index]
 
 
 @pytest.mark.parametrize("kind", get_args(ForgeKind))
@@ -242,16 +245,34 @@ def test_token_from_env_follows_the_spec_order_and_skips_empty_values():
     assert token_from_env(GITHUB, {"GITEA_TOKEN": "x"}) == ""
     assert token_from_env(GITEA, {"GITEA_TOKEN": "g", "GITHUB_TOKEN": "gh"}) == "g"
     assert token_from_env(GITEA, {"FORGEJO_TOKEN": "f"}) == "f"
-    # Gitea and Forgejo Actions expose the job token as GITHUB_TOKEN.
-    assert token_from_env(GITEA, {"GITHUB_TOKEN": "gh"}) == "gh"
     assert token_from_env(GITEA, {}) == ""
+
+
+def test_gitea_reads_the_runner_job_token_only_inside_ci():
+    # Gitea and Forgejo Actions expose the job token as GITHUB_TOKEN. Outside a runner that
+    # variable is somebody's GitHub token and must not be sent to a Gitea host (ruling g).
+    env = {"GITHUB_TOKEN": "gh"}
+    assert token_from_env(GITEA, env) == ""
+    assert token_from_env(GITEA, env, ci=True) == "gh"
+    assert token_from_env(GITEA, {"GITEA_TOKEN": "g", **env}, ci=True) == "g"
+    assert GITHUB.ci_token_var is None
+    assert token_from_env(GITHUB, {"GH_TOKEN": "cli"}, ci=True) == "cli"
+
+
+def test_in_ci_runner():
+    assert in_ci_runner({"GITHUB_ACTIONS": "true"})
+    assert in_ci_runner({"GITEA_ACTIONS": "true"})
+    assert in_ci_runner({"FORGEJO_ACTIONS": "true"})
+    assert not in_ci_runner({"GITHUB_ACTIONS": "false"})
+    assert not in_ci_runner({"CI": "true"})
 
 
 @pytest.mark.parametrize("spec", list(SPECS.values()), ids=list(SPECS))
 def test_every_token_variable_is_scrubbed_from_the_engine_environment(spec: HostSpec):
     # Ruling (e): the engine's scrub list is a fixed security list that may not import
     # hosts, so it must cover every variable a spec may read a token from.
-    assert set(spec.token_vars) <= set(_FORGE_SECRET_VARS)
+    readable = {*spec.token_vars, *((spec.ci_token_var,) if spec.ci_token_var else ())}
+    assert readable <= set(_FORGE_SECRET_VARS)
 
 
 # -- fetching a pull request ---------------------------------------------------------

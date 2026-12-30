@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from another_auto_reviewer.hosts import forge_sink
-from another_auto_reviewer.hosts.base import PullRequestRef
+from another_auto_reviewer.hosts.base import HostError, PullRequestRef
 from another_auto_reviewer.hosts.gitea import (
     api_url_from_payload,
     inline_comment_payload,
@@ -52,13 +52,18 @@ def test_api_url_from_payload():
     assert api_url_from_payload(nested) == "https://h/git/api/v1"
 
 
-def test_pull_request_from_actions_env_is_githubs_with_the_forge_changed(tmp_path):
+def test_pull_request_from_actions_env_reads_the_forge_api_from_the_runner(tmp_path):
     path = tmp_path / "event.json"
     path.write_text((FIXTURES / "gitea_pull_request_event.json").read_text())
     pr = pull_request_from_actions_env(
         {"GITHUB_EVENT_PATH": str(path), "GITHUB_API_URL": "https://codeberg.org/api/v1"}
     )
     assert (pr.forge, pr.api_url, pr.number) == ("gitea", "https://codeberg.org/api/v1", 3)
+    # There is no sensible default API for the Gitea family (ruling i).
+    with pytest.raises(HostError, match="GITHUB_API_URL"):
+        pull_request_from_actions_env({"GITHUB_EVENT_PATH": str(path)})
+    with pytest.raises(HostError, match="GITHUB_API_URL"):
+        pull_request_from_actions_env({"GITHUB_EVENT_PATH": str(path), "GITHUB_API_URL": ""})
 
 
 class FakeGitea:
