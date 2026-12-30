@@ -39,7 +39,7 @@ class WorkerSettings:
 
     def token_for(self, forge: str) -> str:
         """The forge's token from the spec's variables; "" for local git repositories."""
-        spec = hosts.SPECS.get(forge)  # type: ignore[call-overload]
+        spec = next((s for s in hosts.SPECS.values() if s.name == forge), None)
         return token_from_env(spec, self.env) if spec else ""
 
     def notes_dir(self) -> Path | None:

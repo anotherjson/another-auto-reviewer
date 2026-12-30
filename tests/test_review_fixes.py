@@ -188,6 +188,38 @@ def test_parent_or_empty_tree(tmp_path: Path):
     assert git.parent_or_empty_tree(repo, git.rev_parse(repo, "HEAD")) == root
 
 
+def test_fetch_and_checkout_makes_both_commits_available_in_a_shallow_clone(tmp_path: Path):
+    import subprocess
+
+    env = {
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@e",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@e",
+        "PATH": "/usr/bin:/bin",
+    }
+    origin = tmp_path / "origin"
+    subprocess.run(["git", "init", "-q", "-b", "main", str(origin)], check=True)
+    shas = []
+    for n in range(3):
+        (origin / "a").write_text(str(n))
+        subprocess.run(["git", "-C", str(origin), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(origin), "commit", "-qm", f"c{n}"], check=True, env=env)
+        shas.append(git.rev_parse(origin, "HEAD"))
+    subprocess.run(
+        ["git", "-C", str(origin), "config", "uploadpack.allowReachableSHA1InWant", "true"],
+        check=True,
+    )
+    clone = tmp_path / "clone"
+    subprocess.run(
+        ["git", "clone", "-q", "--depth=1", f"file://{origin}", str(clone)], check=True, env=env
+    )
+    git.fetch_and_checkout(clone, (shas[0], shas[2]), shas[2])
+    assert git.rev_parse(clone, "HEAD") == shas[2]
+    assert git.rev_parse(clone, shas[0]) == shas[0]
+    assert "a" in git.diff_text(clone, shas[0], shas[2])
+
+
 def test_gitea_fetch_pull_request_treats_null_head_repo_as_fork():
     payload = {
         "number": 1,
