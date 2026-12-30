@@ -3,9 +3,9 @@ import json
 import httpx
 import pytest
 
+from another_auto_reviewer.hosts import forge_sink
 from another_auto_reviewer.hosts.base import PullRequestRef
 from another_auto_reviewer.hosts.gitea import (
-    GiteaSink,
     api_url_from_payload,
     inline_comment_payload,
     is_gitea_actions,
@@ -96,7 +96,7 @@ class FakeGitea:
 
 def test_publish_posts_review_and_summary(pr, mixed_changeset, config):
     fake = FakeGitea()
-    sink = GiteaSink(pr, "t", client=fake.client())
+    sink = forge_sink(pr, "t", fake.client())
     review = apply_policy(mixed_changeset, result_of(finding(start_line=2, end_line=2)), config)
     res = sink.publish(review)
     assert res.ok and res.url.endswith("/5")
@@ -108,7 +108,7 @@ def test_publish_posts_review_and_summary(pr, mixed_changeset, config):
 def test_existing_fingerprints_and_summary_update(pr, mixed_changeset, config):
     old = finding(title="Seen before", start_line=2, end_line=2)
     fake = FakeGitea(review_comment_bodies=[render_inline_body(old)], summary_id=77)
-    sink = GiteaSink(pr, "t", client=fake.client())
+    sink = forge_sink(pr, "t", fake.client())
     assert sink.existing().fingerprints == {fingerprint(old)}
     assert sink.existing().locations == {("src/app.py", 2)}
     review = apply_policy(mixed_changeset, result_of(old), config, sink.existing())

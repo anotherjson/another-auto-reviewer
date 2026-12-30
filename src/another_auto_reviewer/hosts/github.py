@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -74,12 +73,3 @@ def pull_request_from_actions_env(env: Mapping[str, str]) -> base.PullRequestRef
         raise base.HostError("GITHUB_EVENT_PATH is not set; not running inside GitHub Actions")
     api_url = env.get("GITHUB_API_URL", API_URL)
     return base.pull_request_from_payload(json.loads(Path(path).read_text()), "github", api_url)
-
-
-def GitHubSink(
-    pr: base.PullRequestRef, token: str, client: httpx.Client | None = None
-) -> base.ForgeSink:
-    return base.ForgeSink(GITHUB, pr, base.client_for(GITHUB, pr.api_url, token, client))
-
-
-review_payload = partial(base.review_payload, GITHUB)

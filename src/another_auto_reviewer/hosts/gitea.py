@@ -71,9 +71,3 @@ def api_url_from_payload(payload: Mapping[str, Any]) -> str:
     full = payload["repository"]["full_name"]
     root = html[: -len(full) - 1] if html.endswith("/" + full) else html.rsplit("/", 2)[0]
     return f"{root.rstrip('/')}/api/v1"
-
-
-def GiteaSink(
-    pr: base.PullRequestRef, token: str, client: httpx.Client | None = None
-) -> base.ForgeSink:
-    return base.ForgeSink(GITEA, pr, base.client_for(GITEA, pr.api_url, token, client))
